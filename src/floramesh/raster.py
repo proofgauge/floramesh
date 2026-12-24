@@ -26,6 +26,33 @@ def _integer(value: object) -> bool:
     return isinstance(value, (int, np.integer)) and not isinstance(value, (bool, np.bool_))
 
 
+def _real_scalar(value: object) -> float:
+    """Finite binary64 scalar only; do not silently unwrap masks/arrays or complex values."""
+    if (not isinstance(value, (int, float, np.integer, np.floating))
+            or isinstance(value, (bool, np.bool_))):
+        raise ValueError("pixel_depth requires a real numeric scalar")
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError) as exc:
+        raise ValueError("pixel_depth scalar is not representable") from exc
+    if not math.isfinite(number):
+        raise ValueError("pixel_depth requires finite scalar values")
+    return number
+
+
+def _bound_vector(value: object) -> tuple[float, float, float]:
+    if (not isinstance(value, (tuple, list, np.ndarray))
+            or np.ma.isMaskedArray(value)
+            or (isinstance(value, np.ndarray) and value.shape != (3,))
+            or len(value) != 3):
+        raise ValueError("pixel_depth requires three finite real bound coordinates")
+    return (_real_scalar(value[0]), _real_scalar(value[1]), _real_scalar(value[2]))
+
+
+def _plain_array(value: object) -> bool:
+    return type(value) is np.ndarray
+
+
 def validate_pixel_depth_request(
     flora: FloraMesh, width: int, height: int, supersample: int,
     azimuth: float | None, elevation: float | None,
@@ -42,14 +69,14 @@ def validate_pixel_depth_request(
             flora.preset.camera_azimuth if azimuth is None else azimuth,
             flora.preset.camera_elevation if elevation is None else elevation,
         )
-        if not all(math.isfinite(float(a)) for a in angles):
-            raise ValueError("pixel_depth requires finite camera angles")
-        bounds = np.asarray([flora.stats.bounds_min, flora.stats.bounds_max], dtype=np.float64)
-        if (bounds.shape != (2, 3) or not np.isfinite(bounds).all()
-                or np.any(np.abs(bounds) > _MAX_WORLD_COORD) or np.any(bounds[0] > bounds[1])):
+        for a in angles:
+            _real_scalar(a)
+        bounds = np.asarray([_bound_vector(flora.stats.bounds_min),
+                             _bound_vector(flora.stats.bounds_max)], dtype=np.float64)
+        if np.any(np.abs(bounds) > _MAX_WORLD_COORD) or np.any(bounds[0] > bounds[1]):
             raise ValueError("pixel_depth requires finite ordered bounds")
-        if (not math.isfinite(float(flora.stats.canopy_radius_m))
-                or not 0 <= flora.stats.canopy_radius_m <= _MAX_WORLD_COORD):
+        canopy = _real_scalar(flora.stats.canopy_radius_m)
+        if not 0 <= canopy <= _MAX_WORLD_COORD:
             raise ValueError("pixel_depth requires a finite canopy radius")
     except (TypeError, OverflowError) as exc:
         raise ValueError("pixel_depth requires finite camera and bounds") from exc
@@ -58,7 +85,8 @@ def validate_pixel_depth_request(
 
     vertices = triangles = 0
     for prim in flora.primitives.values():
-        if (prim.positions.ndim != 2 or prim.positions.shape[1] != 3
+        if (not all(_plain_array(a) for a in (prim.positions, prim.colors, prim.indices))
+                or prim.positions.ndim != 2 or prim.positions.shape[1] != 3
                 or prim.colors.shape != prim.positions.shape
                 or prim.indices.ndim != 2 or prim.indices.shape[1] != 3):
             raise ValueError("pixel_depth requires indexed XYZ triangles with RGB colors")
@@ -68,7 +96,10 @@ def validate_pixel_depth_request(
         raise ValueError("pixel_depth mesh budget exceeded")
     # Check actual buffers, not just a possibly stale FloraStats count.
     for prim in flora.primitives.values():
-        if (prim.positions.dtype.kind not in "fiu" or prim.colors.dtype.kind not in "fiu"
+        # MeshPrimitive's generated positions/colors are float32. Reject other
+        # dtypes before legacy cross products and color sums; finite int/half
+        # buffers can wrap or overflow there even while coordinates are bounded.
+        if (prim.positions.dtype != np.float32 or prim.colors.dtype != np.float32
                 or prim.indices.dtype.kind not in "iu"
                 or not np.isfinite(prim.positions).all() or not np.isfinite(prim.colors).all()
                 or np.any(prim.positions < -_MAX_WORLD_COORD) or np.any(prim.positions > _MAX_WORLD_COORD)
@@ -93,24 +124,34 @@ def rasterize_pixel_depth(
     if (backdrop.mode != "RGB" or width < 1 or height < 1
             or max(width, height) > 2 * MAX_PIXEL_SIDE or width * height > MAX_RAW_PIXELS):
         raise ValueError("pixel_depth raster size exceeds the raw pixel budget")
-    pts0 = np.asarray(points)
-    z0 = np.asarray(vertex_z)
+    if not all(_plain_array(a) for a in (points, vertex_z, average_z, colors)):
+        raise ValueError("pixel_depth requires unmasked projected mesh arrays")
+    pts0 = points
+    z0 = vertex_z
     if (pts0.ndim != 3 or pts0.shape[1:] != (3, 2) or len(pts0) > MAX_MESH_TRIANGLES
             or z0.shape != pts0.shape[:2] or pts0.dtype.kind not in "fiu" or z0.dtype.kind not in "fiu"):
         raise ValueError("pixel_depth projected mesh budget or shape invalid")
+    order_z = average_z  # retain legacy dtype / equal-depth order
+    rgb_tri = colors
+    # Check source arrays before a possibly lossy/overflowing cast. Float64
+    # scalar promotion is intentional for bounds against lower float dtypes.
+    if (order_z.shape != (len(pts0),)
+            or rgb_tri.shape != (len(pts0), 3) or rgb_tri.dtype != np.uint8
+            or not np.isfinite(pts0).all() or np.any(pts0 < -np.float64(_MAX_SCREEN_COORD))
+            or np.any(pts0 > np.float64(_MAX_SCREEN_COORD)) or not np.isfinite(z0).all()
+            or np.any(z0 > np.finfo(np.float64).max)
+            or np.any(z0 < -np.finfo(np.float64).max)
+            or order_z.dtype.kind != "f" or not np.isfinite(order_z).all()):
+        raise ValueError("pixel_depth requires finite representable projected mesh arrays")
     pts = pts0.astype(np.float64, copy=False)
     z = z0.astype(np.float64, copy=False)
-    order_z = np.asarray(average_z)  # retain legacy dtype / equal-depth order
-    rgb_tri = np.asarray(colors)
-    if (pts.ndim != 3 or pts.shape[1:] != (3, 2) or len(pts) > MAX_MESH_TRIANGLES
-            or z.shape != pts.shape[:2] or order_z.shape != (len(pts),)
-            or rgb_tri.shape != (len(pts), 3) or rgb_tri.dtype != np.uint8
-            or not np.isfinite(pts).all() or np.any(np.abs(pts) > _MAX_SCREEN_COORD)
-            or not np.isfinite(z).all() or np.any(z <= 0.15)
-            or order_z.dtype.kind != "f" or not np.isfinite(order_z).all()):
+    if np.any(z <= 0.15):
         raise ValueError("pixel_depth requires finite projected triangles beyond the 0.15 near plane")
-    # Finite z strictly beyond the legacy 0.15 near plane guarantees a
-    # representable, positive float64 reciprocal for this projection.
+    # Finite z strictly beyond the legacy 0.15 near plane guarantees
+    # representable, positive reciprocals at the projected vertices.
+    # Constant camera-Z triangles are exactly constant reciprocals;
+    # avoid barycentric summation noise breaking their equal-depth ties.
+    constant_z = np.all(z[:, 1:] == z[:, :1], axis=1)
 
     # Include off-screen / empty rectangles without integer overflow.
     lo = np.clip(np.ceil(pts.min(axis=1) - .5), (0, 0), (width, height)).astype(np.int64)
@@ -147,7 +188,10 @@ def rasterize_pixel_depth(
                 continue
             # Same arithmetic as the diagnostic; retain full double precision.
             # The physical vertex depths are unshifted, even for accents.
-            invz = l0 / z[i, 0] + l1 / z[i, 1] + l2 / z[i, 2]
+            if constant_z[i]:
+                invz = np.broadcast_to(1.0 / z[i, 0], l0.shape)
+            else:
+                invz = l0 / z[i, 0] + l1 / z[i, 1] + l2 / z[i, 2]
             sl = np.s_[ty:bottom, x0:x1 + 1]
             take = inside & (invz >= closest[sl])
             closest[sl][take] = invz[take]
@@ -174,6 +218,8 @@ def rasterize_pixel_depth(
         tri = tri[inside]
         pixels = sy[inside] * width + sx[inside]
         depth = l0[inside] / z[tri, 0] + l1[inside] / z[tri, 1] + l2[inside] / z[tri, 2]
+        constant = constant_z[tri]
+        depth[constant] = 1.0 / z[tri[constant], 0]
         # Primary key pixel, secondary inverse depth, last key the legacy
         # sorted draw rank. Pick each pixel's last row (nearest/later tie).
         ordered = np.lexsort((rank[inside], depth, pixels))

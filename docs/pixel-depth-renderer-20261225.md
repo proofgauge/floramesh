@@ -27,8 +27,10 @@ both correct pixel coverage and depth, not a new lighting trick.
 The new private rasterizer retains the legacy projection and flat-face
 colors, samples the triangle at pixel centers (with the same explicit
 edge tolerance as the diagnostic) and chooses the maximal perspective
-reciprocal depth Σλᵢ/zᵢ. Equal depth chooses the later triangle in the
-legacy sort order. The original accent artist's mean-depth bias stays
+reciprocal depth Σλᵢ/zᵢ. Equal **computed** reciprocal depths choose the later triangle in the
+legacy sort order. Constant camera-Z triangles use their direct reciprocal,
+so different barycentric weights cannot introduce a false one-ULP tie break.
+This is not an exact arithmetic coplanarity predicate for all varying-depth faces. The original accent artist's mean-depth bias stays
 in the old default; in the new mode the vertex values are unshifted
 physical depth, so bias affects exact-tie ordering only. Existing near
 rejection (>0.15 camera depth) is retained; full near-plane clipping or
@@ -49,8 +51,8 @@ frame resolution. Triangle and batch metadata are separately finite.
 
 The new mode validates before backdrop allocation: exact bool option;
 integer sides 1–1920; supersample 1 or 2; total raw samples ≤3,000,000;
-finite camera and ordered bounds, finite mesh/color buffers and valid
-indices. Bounds and positions limited to ±1,000,000 m; canopy radius
+finite real scalar camera and ordered bounds, unmasked canonical float32
+mesh/color buffers and valid integer indices. Bounds and positions limited to ±1,000,000 m; canopy radius
 finite/bounded; color 0–1. It caps the actual input arrays to 120,000
 vertices, 120,000 triangles, and at most 16 primitive buckets.
 Before pixel-depth allocation, projected triangles/depth must be
@@ -58,9 +60,14 @@ finite with positive camera depth beyond the legacy near plane,
 screen coordinates bounded ±100,000,000, and clipped bounding-rectangle
 work ≤30,000,000 candidate samples. The real ranked 960×720 SS2 test
 had 7,692,407 candidate samples; 320×240 SS1 had 213,800.
-No HTTP endpoint or unbounded new work is exposed. Oversized or
-malformed input raises ValueError; there is no silent downgrade.
+No HTTP endpoint or unbounded new work is exposed. Oversized or malformed numeric metadata/buffers raise ValueError;
+there is no silent downgrade. The opt-in assumes a FloraMesh with its
+material mapping intact, as produced by the generator.
 Previous default size and camera policy deliberately unchanged.
+
+The [input and exact constant-depth tie hardening](pixel-depth-hardening-20261225.md)
+preserves the measured images below. The renderer, geometry and default API
+remain unchanged.
 
 ## Real matched images and mesh invariance
 
