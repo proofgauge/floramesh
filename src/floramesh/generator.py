@@ -21,6 +21,7 @@ class FloraParams:
     foliage_density: float | None = None
     wind_lean: float | None = None
     include_plinth: bool = True
+    palm_leaflet_detail: bool = False  # opt-in folded pinnate coconut leaflet mesh
 
 
 @dataclass(frozen=True)
@@ -857,6 +858,103 @@ def _generate_conifer(
     return branch_count, foliage_clusters
 
 
+_PALM_PINNATE_PAIRS = 90
+
+
+def _palm_pinnate_leaflet(
+    root: np.ndarray, tan: np.ndarray, side: np.ndarray, sign: float,
+    length: float, width: float, droop: float,
+    base_color: np.ndarray, tip_color: np.ndarray,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """A linear-lanceolate folded blade: root, three cross-sections, acute tip."""
+    up = _normalize(np.cross(side, tan))
+    along = _normalize(sign * side * 0.95 + tan * 0.30)
+    across = _normalize(tan - np.dot(tan, along) * along)
+    # Crown-age bending and fold amplitude are artistic geometry choices,
+    # not measured elastic constants. The raised midrib is actual geometry.
+    def center(t: float) -> np.ndarray:
+        angle = droop * t
+        return root + along * (length * math.sin(angle) / droop) - up * (
+            length * (1.0 - math.cos(angle)) / droop
+        )
+
+    pos = [root]
+    col = [base_color]
+    vein_color = np.clip(base_color * np.array([1.08, 1.06, 0.95]), 0, 1)
+    for t, profile in ((0.12, 0.66), (0.52, 1.0), (0.82, 0.62)):
+        mid = center(t)
+        half = width * profile * 0.5
+        edge = mid - up * (half * 0.32)
+        pos.extend((edge - across * half, mid, edge + across * half))
+        tint = base_color * (1.0 - t * 0.12) + tip_color * (t * 0.12)
+        col.extend((tint, vein_color * (1.0 - t * 0.10) + tip_color * (t * 0.10), tint))
+    pos.append(center(1.0))
+    col.append(tip_color)
+    faces = np.array([
+        [0, 1, 2], [0, 2, 3],
+        [1, 4, 5], [1, 5, 2], [2, 5, 6], [2, 6, 3],
+        [4, 7, 8], [4, 8, 5], [5, 8, 9], [5, 9, 6],
+        [7, 10, 8], [8, 10, 9],
+    ], dtype=np.uint32)
+    if np.dot(np.cross(along, across), up) < 0:
+        faces = faces[:, [0, 2, 1]]
+    return np.asarray(pos), np.asarray(col), faces
+
+
+def _add_palm_pinnate_leaflets(
+    builder: _MeshBuilder, spine: np.ndarray, spine_r: np.ndarray,
+    side: np.ndarray, crown_spread: float, tier: int, preset: SpeciesPreset,
+) -> None:
+    """Place a species-informed, opt-in set of 90 pairs on the existing rachis.
+
+    The bare proximal quarter and regular paired stations are measured by
+    polyline arclength. Side attachments use the swept tube's actual side
+    edge (the tube frame's lateral direction is constant in this plane).
+    """
+    arc = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(spine, axis=0), axis=1))]
+    pitch = 0.75 * arc[-1] / _PALM_PINNATE_PAIRS
+    scale = crown_spread / 1.12  # preserve the existing artistic spread control
+    positions, colors, indices = [], [], []
+    c_sun = np.asarray(preset.foliage_sun)
+    c_mid = np.asarray(preset.foliage_mid)
+    c_shade = np.asarray(preset.foliage_shade)
+    c_hi = np.asarray(preset.foliage_highlight)
+    tip_color = c_shade * 0.35 + c_hi * 0.65 if tier == 0 else c_shade * 0.55 + c_mid * 0.45
+
+    for n in range(_PALM_PINNATE_PAIRS):
+        u = (n + 0.5) / _PALM_PINNATE_PAIRS
+        env = math.sin(math.pi * u) ** 0.68
+        length = (0.32 + 0.61 * env) * scale
+        # Narrow blades in a dense row. Avoid increasing width beyond the
+        # local insertion pitch, including the smaller stylized spread.
+        width = max(0.015 * scale, min((0.5 + 0.5 * env) * 0.032 * scale, 0.72 * pitch))
+        col_t = max(0.0, min(1.0, 0.85 - 0.45 * u + 0.25 * (tier == 0) - 0.20 * (tier == 2)))
+        base = c_mid * (1.0 - col_t) + c_sun * col_t
+        for sign in (-1.0, 1.0):
+            # Mild stagger, identical pair count. No RNG consumed, so the
+            # subsequent legacy rachides, stem, and accents stay stable.
+            d = arc[-1] * 0.25 + (n + 0.5 + sign * 0.11) * pitch
+            j = min(len(spine) - 2, int(np.searchsorted(arc, d, side="right") - 1))
+            f = (d - arc[j]) / (arc[j + 1] - arc[j])
+            tan = _normalize(spine[j + 1] - spine[j])
+            root = (1.0 - f) * spine[j] + f * spine[j + 1]
+            radius = (1.0 - f) * spine_r[j] + f * spine_r[j + 1]
+            root += sign * side * radius
+            # A small coherent, deterministic tip variation avoids stamping
+            # 180 identical blades. Older lower fronds droop more strongly.
+            phase = n * 0.61 + sign * 0.37
+            blade_length = length * (1.0 + 0.045 * math.sin(phase))
+            bend = (0.28, 0.78, 1.35)[tier] * (1.0 + 0.09 * math.cos(phase))
+            verts, cols, faces = _palm_pinnate_leaflet(
+                root, tan, side, sign, blade_length, width, bend,
+                base, tip_color,
+            )
+            indices.append(faces + 11 * len(positions))
+            positions.append(verts)
+            colors.append(cols)
+    builder.add(np.vstack(positions), np.vstack(colors), np.vstack(indices))
+
+
 def _generate_palm(
     preset: SpeciesPreset,
     bark_builder: _MeshBuilder,
@@ -868,6 +966,7 @@ def _generate_palm(
     foliage_density: float,
     wind_lean: float,
     rng: np.random.Generator,
+    palm_leaflet_detail: bool = False,
 ) -> tuple[int, int]:
     """Generate a curved ringed tropical coconut palm with arched feather fronds & coconuts."""
     height = preset.trunk_height
@@ -931,6 +1030,15 @@ def _generate_palm(
             spine_r.append(max(0.008, 0.036 * (1.0 - 0.78 * st)))
 
         spine_arr = np.asarray(spine, dtype=np.float64)
+        if palm_leaflet_detail:
+            # The original compact rachis made densely inserted leaflets
+            # read as a wide paddle. Match a modest mature frond's total
+            # length, including its petiole, while preserving the arc shape.
+            old_length = np.linalg.norm(np.diff(spine_arr, axis=0), axis=1).sum()
+            legacy_base = 2.45 + 0.35 * (tier == 1) - 0.25 * (tier == 0)
+            variation = flen / (legacy_base * crown_spread)
+            target = (4.50, 4.90, 5.15)[tier] * (crown_spread / 1.12) * variation
+            spine_arr = crown_pos + (spine_arr - crown_pos) * (target / old_length)
         _add_tube(
             foliage_builder,
             spine_arr,
@@ -941,6 +1049,12 @@ def _generate_palm(
             cap_tip=True,
             rng=rng,
         )
+
+        if palm_leaflet_detail:
+            _add_palm_pinnate_leaflets(
+                foliage_builder, spine_arr, np.asarray(spine_r), side_dir, crown_spread, tier, preset,
+            )
+            continue
 
         for s in range(1, n_seg):
             st = s / n_seg
@@ -985,6 +1099,10 @@ def generate_flora(params: FloraParams | None = None) -> FloraMesh:
     """Generate a complete commercial-use 3D botanical mesh from declarative params."""
     cfg = params or FloraParams()
     preset = get_preset(cfg.preset)
+    if type(cfg.palm_leaflet_detail) is not bool:
+        raise ValueError("palm_leaflet_detail must be a bool")
+    if cfg.palm_leaflet_detail and preset.archetype != "palm":
+        raise ValueError("palm_leaflet_detail is only supported by tropical-palm")
     seed = preset.default_seed if cfg.seed is None else int(cfg.seed)
     branch_depth = preset.branch_depth if cfg.branch_depth is None else max(2, min(5, int(cfg.branch_depth)))
     crown_spread = preset.crown_spread if cfg.crown_spread is None else max(0.5, min(1.8, float(cfg.crown_spread)))
@@ -1024,6 +1142,7 @@ def generate_flora(params: FloraParams | None = None) -> FloraMesh:
             foliage_density=foliage_density,
             wind_lean=wind_lean,
             rng=rng,
+            palm_leaflet_detail=cfg.palm_leaflet_detail,
         )
     else:
         tip_records: list[tuple[np.ndarray, np.ndarray, float, int]] = []

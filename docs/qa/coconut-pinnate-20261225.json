@@ -1,0 +1,578 @@
+{
+  "base": "e47a7c6f193279eaf4ff3b9243f22f5bea8bea8d",
+  "original_base": "1b60a99c9273662ec787f1b0be6376353f4058e7",
+  "scope": "optional palm morphology only; artistic HOLD",
+  "v1": {
+    "default_glb_hashes": {
+      "sakura-cherry": {
+        "sha256": "f50f0581659a2861bef935a9d023ee0bad99dd818bda69aaa470371a20f5313b",
+        "bytes": 258364,
+        "vertices": 4414,
+        "triangles": 7948
+      },
+      "ancient-oak": {
+        "sha256": "085c01a7c92e05d65553af63b11bddb9a45b1469cd59c5163a72cd4ea92c119b",
+        "bytes": 281340,
+        "vertices": 4778,
+        "triangles": 8848
+      },
+      "alpine-spruce": {
+        "sha256": "495eb488ba36858e2303aac7757856777ae916174391bad78d705d5a5bf176b1",
+        "bytes": 381748,
+        "vertices": 6647,
+        "triangles": 11607
+      },
+      "bonsai-pine": {
+        "sha256": "24f46086a81b07fcebe3220d1d6e2b4ba6a1cb502a8953010820e833257f31f3",
+        "bytes": 121788,
+        "vertices": 2034,
+        "triangles": 3784
+      },
+      "tropical-palm": {
+        "sha256": "9bc85bd979d7bcf70fc2301a9b30b0fe738396086e8d768b2c479d9cc2d60058",
+        "bytes": 141144,
+        "vertices": 2741,
+        "triangles": 3200
+      },
+      "autumn-maple": {
+        "sha256": "91623b75b5a7d2a6ab5a2a188461885788f9e8e7cdb8ab08c10ea816148c13a9",
+        "bytes": 580232,
+        "vertices": 9984,
+        "triangles": 18060
+      }
+    },
+    "comparisons": {
+      "old": {
+        "vertices": 2741,
+        "triangles": 3200,
+        "height_m": 7.85,
+        "canopy_radius_m": 4.47,
+        "fronds": 14,
+        "glb_size": 141144,
+        "glb_sha256": "9bc85bd979d7bcf70fc2301a9b30b0fe738396086e8d768b2c479d9cc2d60058",
+        "glb_s": 0.011276495999481995,
+        "pipe_error": 3.1112321294923797e-16,
+        "bark": {
+          "v": 277,
+          "t": 540,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.0029197462159927965
+        },
+        "foliage": {
+          "v": 2282,
+          "t": 2324,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.00003792878253236376
+        },
+        "plinth": {
+          "v": 110,
+          "t": 216,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.024541462431251472
+        },
+        "accent": {
+          "v": 72,
+          "t": 120,
+          "max_norm_error": 5.960464477539063e-8,
+          "degenerate_faces": 0,
+          "min_area": 0.011068962689471136
+        },
+        "render_s": 0.06302407100156415,
+        "jpg_sha256": "5e4648bb004c2cb440770c42fd01187a99129e6d14a825fff91dc756953ea5ff"
+      },
+      "new": {
+        "vertices": 28921,
+        "triangles": 32516,
+        "height_m": 7.85,
+        "canopy_radius_m": 4.52,
+        "fronds": 14,
+        "glb_size": 1435440,
+        "glb_sha256": "fddb8ec9d9cfa7f8eb9cf121e3accf38d0a9ae3ff17f3267ba3425a4d7727a37",
+        "glb_s": 0.049885575001098914,
+        "pipe_error": 3.1112321294923797e-16,
+        "bark": {
+          "v": 277,
+          "t": 540,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.0029197462159927965
+        },
+        "foliage": {
+          "v": 28462,
+          "t": 31640,
+          "max_norm_error": 1.7881393432617188e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.00003792878253236376
+        },
+        "plinth": {
+          "v": 110,
+          "t": 216,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.024541462431251472
+        },
+        "accent": {
+          "v": 72,
+          "t": 120,
+          "max_norm_error": 5.960464477539063e-8,
+          "degenerate_faces": 0,
+          "min_area": 0.011068962689471136
+        },
+        "render_s": 0.28660840500015183,
+        "jpg_sha256": "b9a45ded854d00274cae1f24726c3fa321c6ffb43b4e575ef65cf20c5ab1bec8"
+      }
+    },
+    "candidate_generation_s": 1.143389119002677,
+    "baseline_generation_s": 0.22389762300008442,
+    "existing_shaft_stem_fruit_preserved": true,
+    "detail_leaflets": {
+      "total": 2520,
+      "pairs_per_frond": 90,
+      "width_m_range": [
+        0.01808342019201615,
+        0.02950972253418656
+      ],
+      "chord_m_range": [
+        0.3600324071607497,
+        0.9763894982139674
+      ],
+      "middle_width_m_range": [
+        0.020110158086038485,
+        0.02950944756499532
+      ],
+      "middle_chord_m_range": [
+        0.932907820421857,
+        0.9763894982139674
+      ],
+      "fold_height_m_range": [
+        0.002893102046742421,
+        0.0047217582010175225
+      ],
+      "root_to_rachis_surface_max_m": 4.604862146088872e-7
+    },
+    "legacy_leaflets": {
+      "pairs_per_frond": 11,
+      "total": 308,
+      "width_m_range": [
+        0.0808592649560961,
+        0.10450017108493519
+      ]
+    },
+    "elapsed_s": 4.053320666000218
+  },
+  "v2": {
+    "default_glb_hashes": {
+      "sakura-cherry": {
+        "sha256": "f50f0581659a2861bef935a9d023ee0bad99dd818bda69aaa470371a20f5313b",
+        "bytes": 258364,
+        "vertices": 4414,
+        "triangles": 7948
+      },
+      "ancient-oak": {
+        "sha256": "085c01a7c92e05d65553af63b11bddb9a45b1469cd59c5163a72cd4ea92c119b",
+        "bytes": 281340,
+        "vertices": 4778,
+        "triangles": 8848
+      },
+      "alpine-spruce": {
+        "sha256": "495eb488ba36858e2303aac7757856777ae916174391bad78d705d5a5bf176b1",
+        "bytes": 381748,
+        "vertices": 6647,
+        "triangles": 11607
+      },
+      "bonsai-pine": {
+        "sha256": "24f46086a81b07fcebe3220d1d6e2b4ba6a1cb502a8953010820e833257f31f3",
+        "bytes": 121788,
+        "vertices": 2034,
+        "triangles": 3784
+      },
+      "tropical-palm": {
+        "sha256": "9bc85bd979d7bcf70fc2301a9b30b0fe738396086e8d768b2c479d9cc2d60058",
+        "bytes": 141144,
+        "vertices": 2741,
+        "triangles": 3200
+      },
+      "autumn-maple": {
+        "sha256": "91623b75b5a7d2a6ab5a2a188461885788f9e8e7cdb8ab08c10ea816148c13a9",
+        "bytes": 580232,
+        "vertices": 9984,
+        "triangles": 18060
+      }
+    },
+    "comparisons": {
+      "old": {
+        "vertices": 2741,
+        "triangles": 3200,
+        "height_m": 7.85,
+        "canopy_radius_m": 4.47,
+        "fronds": 14,
+        "glb_size": 141144,
+        "glb_sha256": "9bc85bd979d7bcf70fc2301a9b30b0fe738396086e8d768b2c479d9cc2d60058",
+        "glb_s": 0.0011115790002804715,
+        "pipe_error": 3.1112321294923797e-16,
+        "bark": {
+          "v": 277,
+          "t": 540,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.0029197462159927965
+        },
+        "foliage": {
+          "v": 2282,
+          "t": 2324,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.00003792878253236376
+        },
+        "plinth": {
+          "v": 110,
+          "t": 216,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.024541462431251472
+        },
+        "accent": {
+          "v": 72,
+          "t": 120,
+          "max_norm_error": 5.960464477539063e-8,
+          "degenerate_faces": 0,
+          "min_area": 0.011068962689471136
+        },
+        "render_s": 0.44244297700060997,
+        "jpg_sha256": "5f422252777bc34db7ef3bd8823686cab161f0adef2a6bfe8bec4d6e65a97353"
+      },
+      "new": {
+        "vertices": 28921,
+        "triangles": 32516,
+        "height_m": 7.85,
+        "canopy_radius_m": 4.49,
+        "fronds": 14,
+        "glb_size": 1435440,
+        "glb_sha256": "f87cbd7f0f01a74da401d84d398d4c5a99cc006b7e11834462762af7029569e7",
+        "glb_s": 0.014739125999767566,
+        "pipe_error": 3.1112321294923797e-16,
+        "bark": {
+          "v": 277,
+          "t": 540,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.0029197462159927965
+        },
+        "foliage": {
+          "v": 28462,
+          "t": 31640,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.00003792878253236376
+        },
+        "plinth": {
+          "v": 110,
+          "t": 216,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.024541462431251472
+        },
+        "accent": {
+          "v": 72,
+          "t": 120,
+          "max_norm_error": 5.960464477539063e-8,
+          "degenerate_faces": 0,
+          "min_area": 0.011068962689471136
+        },
+        "render_s": 0.7487318080020486,
+        "jpg_sha256": "7e6b8bd71dcec12593676a731230fc78867acf9517ecec4a252648b237216f9d"
+      }
+    },
+    "candidate_generation_s": 0.8668100389986648,
+    "baseline_generation_s": 0.06157954100126517,
+    "existing_shaft_stem_fruit_preserved": true,
+    "detail_leaflets": {
+      "total": 2520,
+      "pairs_per_frond": 90,
+      "width_m_range": [
+        0.01508242801982728,
+        0.022132353159532808
+      ],
+      "chord_m_range": [
+        0.31942875157731554,
+        0.9678038168914138
+      ],
+      "middle_width_m_range": [
+        0.015082646207348942,
+        0.0221323395916279
+      ],
+      "middle_chord_m_range": [
+        0.8886267429551565,
+        0.9673471479375837
+      ],
+      "fold_height_m_range": [
+        0.0024128627309946402,
+        0.0035413671355368523
+      ],
+      "root_to_rachis_surface_max_m": 4.604862146088872e-7
+    },
+    "legacy_leaflets": {
+      "pairs_per_frond": 11,
+      "total": 308,
+      "width_m_range": [
+        0.0808592649560961,
+        0.10450017108493519
+      ]
+    },
+    "elapsed_s": 4.132605152000906
+  },
+  "final": {
+    "default_glb_hashes": {
+      "sakura-cherry": {
+        "sha256": "f50f0581659a2861bef935a9d023ee0bad99dd818bda69aaa470371a20f5313b",
+        "bytes": 258364,
+        "vertices": 4414,
+        "triangles": 7948
+      },
+      "ancient-oak": {
+        "sha256": "085c01a7c92e05d65553af63b11bddb9a45b1469cd59c5163a72cd4ea92c119b",
+        "bytes": 281340,
+        "vertices": 4778,
+        "triangles": 8848
+      },
+      "alpine-spruce": {
+        "sha256": "495eb488ba36858e2303aac7757856777ae916174391bad78d705d5a5bf176b1",
+        "bytes": 381748,
+        "vertices": 6647,
+        "triangles": 11607
+      },
+      "bonsai-pine": {
+        "sha256": "24f46086a81b07fcebe3220d1d6e2b4ba6a1cb502a8953010820e833257f31f3",
+        "bytes": 121788,
+        "vertices": 2034,
+        "triangles": 3784
+      },
+      "tropical-palm": {
+        "sha256": "9bc85bd979d7bcf70fc2301a9b30b0fe738396086e8d768b2c479d9cc2d60058",
+        "bytes": 141144,
+        "vertices": 2741,
+        "triangles": 3200
+      },
+      "autumn-maple": {
+        "sha256": "91623b75b5a7d2a6ab5a2a188461885788f9e8e7cdb8ab08c10ea816148c13a9",
+        "bytes": 580232,
+        "vertices": 9984,
+        "triangles": 18060
+      }
+    },
+    "comparisons": {
+      "old": {
+        "vertices": 2741,
+        "triangles": 3200,
+        "height_m": 7.85,
+        "canopy_radius_m": 4.47,
+        "fronds": 14,
+        "glb_size": 141144,
+        "glb_sha256": "9bc85bd979d7bcf70fc2301a9b30b0fe738396086e8d768b2c479d9cc2d60058",
+        "glb_s": 0.0013372660032473505,
+        "pipe_error": 3.1112321294923797e-16,
+        "bark": {
+          "v": 277,
+          "t": 540,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.0029197462159927965
+        },
+        "foliage": {
+          "v": 2282,
+          "t": 2324,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.00003792878253236376
+        },
+        "plinth": {
+          "v": 110,
+          "t": 216,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.024541462431251472
+        },
+        "accent": {
+          "v": 72,
+          "t": 120,
+          "max_norm_error": 5.960464477539063e-8,
+          "degenerate_faces": 0,
+          "min_area": 0.011068962689471136
+        },
+        "render_s": 0.49761136199958855,
+        "jpg_sha256": "5f422252777bc34db7ef3bd8823686cab161f0adef2a6bfe8bec4d6e65a97353"
+      },
+      "new": {
+        "vertices": 28921,
+        "triangles": 32516,
+        "height_m": 8.52,
+        "canopy_radius_m": 5.77,
+        "fronds": 14,
+        "glb_size": 1435436,
+        "glb_sha256": "6af7aba79b47acdcab2d3920fd3018740fdc9e1c86940528a05f7a9d94c39d4a",
+        "glb_s": 0.03533506900203065,
+        "pipe_error": 3.1112321294923797e-16,
+        "bark": {
+          "v": 277,
+          "t": 540,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.0029197462159927965
+        },
+        "foliage": {
+          "v": 28462,
+          "t": 31640,
+          "max_norm_error": 1.7881393432617188e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.00003792941059916688
+        },
+        "plinth": {
+          "v": 110,
+          "t": 216,
+          "max_norm_error": 1.1920928955078125e-7,
+          "degenerate_faces": 0,
+          "min_area": 0.024541462431251472
+        },
+        "accent": {
+          "v": 72,
+          "t": 120,
+          "max_norm_error": 5.960464477539063e-8,
+          "degenerate_faces": 0,
+          "min_area": 0.011068962689471136
+        },
+        "render_s": 0.3607345219970739,
+        "jpg_sha256": "1a7612d9f38420d57680b8600bf5981b20861de045c1746bb1f86993fbac234d"
+      }
+    },
+    "candidate_generation_s": 2.3321165990018926,
+    "baseline_generation_s": 0.25121490200035623,
+    "existing_frond_root_stem_fruit_preserved": true,
+    "old_frond_arc_m": [
+      2.7700107097625732,
+      3.3991169929504395,
+      3.5975279808044434,
+      2.5137827396392822,
+      3.4031548500061035,
+      3.4679934978485107,
+      2.626983404159546,
+      3.282369375228882,
+      3.688680410385132,
+      2.6114797592163086,
+      3.386924982070923,
+      3.548877477645874,
+      2.8605639934539795,
+      3.651395797729492
+    ],
+    "new_frond_arc_m": [
+      4.565339088439941,
+      4.742326259613037,
+      5.007827281951904,
+      4.143043041229248,
+      4.747959613800049,
+      4.827513694763184,
+      4.3296122550964355,
+      4.57944393157959,
+      5.134713172912598,
+      4.3040595054626465,
+      4.725317478179932,
+      4.940105438232422,
+      4.714582443237305,
+      5.094297885894775
+    ],
+    "detail_leaflets": {
+      "total": 2520,
+      "pairs_per_frond": 90,
+      "width_m_range": [
+        0.01701976553561245,
+        0.030808472532105034
+      ],
+      "chord_m_range": [
+        0.3194287999412752,
+        0.9678037807261419
+      ],
+      "middle_width_m_range": [
+        0.024858205652153544,
+        0.03080839544917528
+      ],
+      "middle_chord_m_range": [
+        0.8886266477923734,
+        0.9673471273652424
+      ],
+      "fold_height_m_range": [
+        0.00272266145701369,
+        0.00492951281413461
+      ],
+      "root_to_rachis_surface_max_m": 8.776589698450632e-7
+    },
+    "legacy_leaflets": {
+      "pairs_per_frond": 11,
+      "total": 308,
+      "width_m_range": [
+        0.0808592649560961,
+        0.10450017108493519
+      ]
+    },
+    "elapsed_s": 5.743920226999762
+  },
+  "latest_regression": {
+    "test_count": 15,
+    "tests": [
+      [
+        "test_optin_is_explicit_and_legacy_default_equivalent",
+        1.159745829001622
+      ],
+      [
+        "test_folded_leaflet_geometry_is_not_flat_or_degenerate",
+        0.016506160001881653
+      ],
+      [
+        "test_default_detailed_palm_morphology_and_exact_attachments",
+        0.8281783229977009
+      ],
+      [
+        "test_detailed_palm_glb_deterministic_finite_and_non_degenerate",
+        2.282670215001417
+      ],
+      [
+        "test_other_palm_spreads_and_foliage_counts_remain_bounded",
+        1.6076765400030126
+      ],
+      [
+        "test_presets_table_complete"
+      ],
+      [
+        "test_pipe_model_area_conservation"
+      ],
+      [
+        "test_deterministic_seed_and_variation"
+      ],
+      [
+        "test_include_plinth_toggle"
+      ],
+      [
+        "old valid sakura-cherry"
+      ],
+      [
+        "old valid ancient-oak"
+      ],
+      [
+        "old valid alpine-spruce"
+      ],
+      [
+        "old valid bonsai-pine"
+      ],
+      [
+        "old valid tropical-palm"
+      ],
+      [
+        "old valid autumn-maple"
+      ]
+    ],
+    "runtime_s": 10.602470633002667,
+    "latest_12_glbs_exact": true,
+    "detail_sha256": "6af7aba79b47acdcab2d3920fd3018740fdc9e1c86940528a05f7a9d94c39d4a"
+  }
+}

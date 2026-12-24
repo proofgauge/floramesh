@@ -74,6 +74,16 @@ export_obj(flora, "sakura.obj")
 render_flora(flora, width=960, height=720).save("sakura.png")
 ```
 
+For a higher-detail coconut frond mesh, the Python API supports an **opt-in**:
+```python
+palm = generate_flora(FloraParams(preset="tropical-palm", palm_leaflet_detail=True))
+export_glb(palm, "palm-detail.glb")
+```
+This uses 90 pairs of narrow folded leaflets per frond, a bare petiole,
+and longer documented frond dimensions. It retains the original preset by
+default; the additional geometry is more expensive. See the
+[botanical references, comparisons and limitations](docs/coconut-pinnate-20261225.md).
+
 ## Engine Import Guide (`.glb` & `.obj`)
 
 - **Blender (3.6+ / 4.x)**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Materials automatically bind `COLOR_0` vertex colors to Principled BSDF Base Color; toggle `--no-plinth` if you only want the tree.
