@@ -10,6 +10,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .generator import FloraMesh, FloraParams, generate_flora
 from .presets import list_presets
+from .raster import rasterize_pixel_depth, validate_pixel_depth_request
 
 
 def _load_font(size: int, bold: bool = False) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
@@ -60,8 +61,13 @@ def render_flora(
     elevation: float | None = None,
     hud: bool = True,
     supersample: int = 2,
+    pixel_depth: bool = False,
 ) -> Image.Image:
-    """Render a crisp 3D perspective studio-turntable preview of a FloraMesh on CPU."""
+    """Render a CPU studio preview; pixel_depth explicitly opts into bounded depth rasterization."""
+    if type(pixel_depth) is not bool:
+        raise ValueError("pixel_depth must be a bool")
+    if pixel_depth:
+        validate_pixel_depth_request(flora, width, height, supersample, azimuth, elevation)
     ss = max(1, min(2, int(supersample)))
     rw, rh = width * ss, height * ss
 
@@ -135,6 +141,7 @@ def render_flora(
     tri_screen_list: list[np.ndarray] = []
     tri_depth_list: list[np.ndarray] = []
     tri_color_list: list[np.ndarray] = []
+    tri_vertex_depth_list: list[np.ndarray] = []
 
     h_span = max(float(bmax[1] - bmin[1]), 0.5)
 
@@ -243,18 +250,26 @@ def render_flora(
         tri_screen_list.append(pts_2d)
         tri_depth_list.append(depth)
         tri_color_list.append(lit_u8)
+        if pixel_depth:
+            tri_vertex_depth_list.append(np.stack([z0, z1, z2], axis=1))
 
     if tri_depth_list:
         all_pts = np.vstack(tri_screen_list)
         all_depth = np.concatenate(tri_depth_list)
         all_cols = np.vstack(tri_color_list)
-        order = np.argsort(-all_depth)
+        if pixel_depth:
+            img = rasterize_pixel_depth(
+                img, all_pts.reshape(-1, 3, 2),
+                np.vstack(tri_vertex_depth_list), all_depth, all_cols,
+            )
+        else:
+            order = np.argsort(-all_depth)
 
-        pts_sorted = all_pts[order].tolist()
-        cols_sorted = all_cols[order].tolist()
-        poly = draw.polygon
-        for p, c in zip(pts_sorted, cols_sorted, strict=True):
-            poly(p, fill=(c[0], c[1], c[2], 255))
+            pts_sorted = all_pts[order].tolist()
+            cols_sorted = all_cols[order].tolist()
+            poly = draw.polygon
+            for p, c in zip(pts_sorted, cols_sorted, strict=True):
+                poly(p, fill=(c[0], c[1], c[2], 255))
 
     if ss > 1:
         img = img.resize((width, height), Image.Resampling.LANCZOS)

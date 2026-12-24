@@ -1,0 +1,192 @@
+{
+  "base": "5537c730300295d9872bc1b6e4978dd0835f54f2",
+  "scope": "explicit pixel-depth renderer only; full photorealism HOLD",
+  "legacy_and_ranked_oracle": {
+    "legacy_modes": {
+      "sakura-cherry": {
+        "rgb_sha256": "8988413e97ef131f2218301e1bf12ce8df999e7533376c054323aca20ab650c1",
+        "glb_sha256": "f50f0581659a2861bef935a9d023ee0bad99dd818bda69aaa470371a20f5313b"
+      },
+      "ancient-oak": {
+        "rgb_sha256": "c1bbe70d1eafce1550b0d33fee0ca5c0015d7b7628a4b13465564827633b1df3",
+        "glb_sha256": "085c01a7c92e05d65553af63b11bddb9a45b1469cd59c5163a72cd4ea92c119b"
+      },
+      "alpine-spruce": {
+        "rgb_sha256": "f8231e281e0f45cf1777095456bdcb496001293b3e04b0e92a851faaf50dd410",
+        "glb_sha256": "495eb488ba36858e2303aac7757856777ae916174391bad78d705d5a5bf176b1"
+      },
+      "bonsai-pine": {
+        "rgb_sha256": "612205325a408ce77079d17a78f33cea0be43f910537c708bd8c16c7202b7a2f",
+        "glb_sha256": "24f46086a81b07fcebe3220d1d6e2b4ba6a1cb502a8953010820e833257f31f3"
+      },
+      "tropical-palm": {
+        "rgb_sha256": "9dfdd49eef57cfe1c01e47ece8a72dea04b5dc046c3cd53f3e00550e9995d90b",
+        "glb_sha256": "9bc85bd979d7bcf70fc2301a9b30b0fe738396086e8d768b2c479d9cc2d60058"
+      },
+      "autumn-maple": {
+        "rgb_sha256": "298e1859a3370136a247f352decc0c78b0365fe825a65e1d95be14494e246952",
+        "glb_sha256": "91623b75b5a7d2a6ab5a2a188461885788f9e8e7cdb8ab08c10ea816148c13a9"
+      }
+    },
+    "optin_960_s": 7.171062572997471,
+    "ranked_exact_diagnostic_C": true,
+    "ranked_glb_sha256": "bbd5dec4d3773f1253c685aa7c5170dc4d9cb3f304eafb19c814efa3f6530840",
+    "ranked_final_rgb_changed_pixels": 91604,
+    "ranked_final_upper_changed_pixels": 33989,
+    "old_jpg_sha256": "f0072e443e364299ed274d51d1e706955040c0e1a359c2bba107b6ec81464765",
+    "new_jpg_sha256": "7bcd31c9a4a5fc520b87f5ca8aff3a3488364ff261943a42755469e32dfcd48d",
+    "other_species_optin_smoke": true,
+    "total_s": 25.698859107000317
+  },
+  "serial_fresh_bench": [
+    {
+      "mode": "old",
+      "width": 320,
+      "height": 240,
+      "ss": 1,
+      "render_wall_s": 0.3606041509992792,
+      "render_cpu_s": 0.36057268799999953,
+      "pre_render_rss_peak_bytes": 41529344,
+      "render_peak_rss_bytes": 82042880,
+      "rgb_sha256": "75238536ac62df08b685ee6956eaf5ef3957716f85712f7d15f5688509f793dd",
+      "jpg_sha256": "5a6f762174e70d1a9775580a654ad47754ff5c3e4f283cc3178fe8722c09ac9f"
+    },
+    {
+      "mode": "new",
+      "width": 320,
+      "height": 240,
+      "ss": 1,
+      "render_wall_s": 4.2817090730022755,
+      "render_cpu_s": 4.251718822999999,
+      "pre_render_rss_peak_bytes": 41586688,
+      "render_peak_rss_bytes": 60788736,
+      "rgb_sha256": "86849f152bbdd74dc17ca3308c67dcc90912a1c771b08c2f562d6bfa412969f1",
+      "jpg_sha256": "a7365938d750ed75d39e10cef45e54de95e8a7f86214b24ff0f5a64809fc9b37"
+    },
+    {
+      "mode": "old",
+      "width": 960,
+      "height": 720,
+      "ss": 2,
+      "render_wall_s": 0.823560073000408,
+      "render_cpu_s": 0.8226232039999992,
+      "pre_render_rss_peak_bytes": 41324544,
+      "render_peak_rss_bytes": 167727104,
+      "rgb_sha256": "43547eca5c41ffe886c4d0a7cb69751f0e2c5d4fe479afcf174dad557bc4cfc7",
+      "jpg_sha256": "f0072e443e364299ed274d51d1e706955040c0e1a359c2bba107b6ec81464765"
+    },
+    {
+      "mode": "new",
+      "width": 960,
+      "height": 720,
+      "ss": 2,
+      "render_wall_s": 7.084348835000128,
+      "render_cpu_s": 7.071085627,
+      "pre_render_rss_peak_bytes": 41582592,
+      "render_peak_rss_bytes": 167174144,
+      "rgb_sha256": "e2842ef4c2f3cd81b164377c004ac4de3da767b1d1d348d53a2024d3fa66fa6b",
+      "jpg_sha256": "7bcd31c9a4a5fc520b87f5ca8aff3a3488364ff261943a42755469e32dfcd48d"
+    }
+  ],
+  "batched_fresh_bench": [
+    {
+      "mode": "old",
+      "width": 320,
+      "height": 240,
+      "ss": 1,
+      "render_wall_s": 1.2010741009980848,
+      "render_cpu_s": 1.1146229429999996,
+      "pre_render_rss_peak_bytes": 41332736,
+      "render_peak_rss_bytes": 81108992,
+      "rgb_sha256": "75238536ac62df08b685ee6956eaf5ef3957716f85712f7d15f5688509f793dd",
+      "jpg_sha256": "5a6f762174e70d1a9775580a654ad47754ff5c3e4f283cc3178fe8722c09ac9f",
+      "matches_prior_variant_exact": true
+    },
+    {
+      "mode": "new",
+      "width": 320,
+      "height": 240,
+      "ss": 1,
+      "render_wall_s": 0.43128307499864604,
+      "render_cpu_s": 0.4274183899999997,
+      "pre_render_rss_peak_bytes": 41619456,
+      "render_peak_rss_bytes": 60768256,
+      "rgb_sha256": "86849f152bbdd74dc17ca3308c67dcc90912a1c771b08c2f562d6bfa412969f1",
+      "jpg_sha256": "a7365938d750ed75d39e10cef45e54de95e8a7f86214b24ff0f5a64809fc9b37",
+      "matches_prior_variant_exact": true
+    },
+    {
+      "mode": "old",
+      "width": 960,
+      "height": 720,
+      "ss": 2,
+      "render_wall_s": 0.9659115809990908,
+      "render_cpu_s": 0.9653584529999999,
+      "pre_render_rss_peak_bytes": 41398272,
+      "render_peak_rss_bytes": 167854080,
+      "rgb_sha256": "43547eca5c41ffe886c4d0a7cb69751f0e2c5d4fe479afcf174dad557bc4cfc7",
+      "jpg_sha256": "f0072e443e364299ed274d51d1e706955040c0e1a359c2bba107b6ec81464765",
+      "matches_prior_variant_exact": true
+    },
+    {
+      "mode": "new",
+      "width": 960,
+      "height": 720,
+      "ss": 2,
+      "render_wall_s": 2.8176049389985565,
+      "render_cpu_s": 2.7670835719999998,
+      "pre_render_rss_peak_bytes": 41439232,
+      "render_peak_rss_bytes": 167079936,
+      "rgb_sha256": "e2842ef4c2f3cd81b164377c004ac4de3da767b1d1d348d53a2024d3fa66fa6b",
+      "jpg_sha256": "7bcd31c9a4a5fc520b87f5ca8aff3a3488364ff261943a42755469e32dfcd48d",
+      "matches_prior_variant_exact": true
+    }
+  ],
+  "tests": {
+    "tests": [
+      [
+        "test_pixel_depth_matches_independent_pixel_center_perspective_oracle",
+        0.03811586599840666
+      ],
+      [
+        "test_tile_boundaries_and_exact_depth_ties_preserve_image",
+        0.009256713998183841
+      ],
+      [
+        "test_mixed_batches_and_tiled_fallback_keep_cross_batch_depth_ties",
+        0.001979164000658784
+      ],
+      [
+        "test_projected_invalid_or_excess_work_is_rejected_before_buffers",
+        0.0020512919982138555
+      ],
+      [
+        "test_opt_in_limits_precede_backdrop_allocation",
+        0.2611665579970577
+      ],
+      [
+        "test_explicit_false_default_and_mesh_identity_across_species",
+        2.067707686997892
+      ],
+      [
+        "test_actual_ranked_palm_small_optin_changes_pixels_not_geometry",
+        3.190576417000557
+      ]
+    ],
+    "count": 7,
+    "elapsed_s": 5.571997039998678
+  },
+  "ranked_projected_bbox_work": {
+    "small": 213800,
+    "large": 7692407
+  },
+  "limits": {
+    "raw_pixels": 3000000,
+    "side": 1920,
+    "vertices": 120000,
+    "triangles": 120000,
+    "primitives": 16,
+    "projected_bbox_samples": 30000000,
+    "batch_samples": 65536
+  }
+}

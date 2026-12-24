@@ -84,6 +84,17 @@ and longer documented frond dimensions. It retains the original preset by
 default; the additional geometry is more expensive. See the
 [botanical references, comparisons and limitations](docs/coconut-pinnate-20261225.md).
 
+The CPU preview also has a bounded, explicit visibility option:
+```python
+render_flora(palm, width=960, height=720, pixel_depth=True).save("palm-depth.png")
+```
+It uses pixel-center coverage and perspective-correct per-pixel depth,
+rather than average-depth whole-polygon painting. The default rendering
+path and all geometry are unchanged. This mode is slower for some high
+resolutions, is limited to 3,000,000 raw samples (including supersampling)
+and has mesh/work budgets. See the
+[validation and limitations](docs/pixel-depth-renderer-20261225.md).
+
 ## Engine Import Guide (`.glb` & `.obj`)
 
 - **Blender (3.6+ / 4.x)**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Materials automatically bind `COLOR_0` vertex colors to Principled BSDF Base Color; toggle `--no-plinth` if you only want the tree.
