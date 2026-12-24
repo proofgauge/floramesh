@@ -21,7 +21,7 @@ Completes the commercial-use procedural 3D asset trio alongside [`citymesh`](htt
 
 ## Engineering Highlights
 
-- **Leonardo da Vinci's Pipe Model**: Every branch junction conserves cross-sectional area ($r_{\text{parent}}^2 = \sum r_{\text{child}}^2$), paired with phototropism upward bend, wind lean, gnarl/twist, root flare, and trunk fluting.
+- **Nominal branching-area rule**: Recorded radius splits are inspired by Leonardo’s branching relation (the sum of squared child radii matches the squared parent radius), paired with artistic phototropism, wind lean, gnarl and root flare. This is a numeric generation heuristic, not verification of every mesh junction’s physical cross section, actual tree physiology or wind resistance. See [scope and tests](docs/pipe-numeric-contract-20261225.md).
 - **Zero-Texture Vertex-Color PBR**: Exported `.glb` meshes carry smooth outward vertex normals (`NORMAL`) and linear RGB vertex colors (`COLOR_0`) shading sunlit crown tips vs. shaded interior foliage—drop them straight into any 3D engine with no external texture files required.
 - **100% CPU-Only & MIT Licensed**: No GPU, no Blender runtime, no restrictive asset licenses. Everything you generate is yours for commercial games, architectural visualization, or WebGL scenes.
 
