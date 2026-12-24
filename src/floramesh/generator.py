@@ -84,17 +84,58 @@ def pipe_model_child_radii(
     parent_radius: float,
     weights: list[float] | np.ndarray,
 ) -> np.ndarray:
-    """Compute child branch radii via Leonardo da Vinci's area-preserving pipe model.
+    """Compute positive representable radii for a nominal area-preserving split.
 
-    Guarantees sum(r_child^2) == r_parent^2.
+    This is a numerical rule inspired by Leonardo's branching-area
+    relation, not proof of physical area conservation in a rendered junction.
     """
-    if parent_radius <= 0.0:
-        raise ValueError("parent_radius must be positive")
-    w = np.asarray(weights, dtype=np.float64)
-    if w.size == 0 or np.any(w <= 0.0):
-        raise ValueError("weights must be non-empty and strictly positive")
-    w_norm = w / np.sum(w)
-    return float(parent_radius) * np.sqrt(w_norm)
+    if (np.ma.isMaskedArray(parent_radius) or np.ma.isMaskedArray(weights)
+            or isinstance(weights, (list, tuple)) and any(
+                not isinstance(w, (int, float, np.integer, np.floating))
+                or isinstance(w, (bool, np.bool_)) for w in weights)):
+        raise ValueError("masked or non-real scalar weights are not supported")
+    p0, w0 = np.asarray(parent_radius), np.asarray(weights)
+    if (p0.ndim != 0 or p0.dtype.kind not in "fiu"
+            or w0.ndim != 1 or not w0.size or w0.dtype.kind not in "fiu"):
+        raise ValueError("positive finite scalar radius and one-dimensional real weights required")
+    try:
+        with np.errstate(over="raise", invalid="raise"):
+            parent = float(p0)
+            w = w0.astype(np.float64)
+    except (FloatingPointError, OverflowError, ValueError) as exc:
+        raise ValueError("radius or weights not representable as float64") from exc
+    if not math.isfinite(parent) or parent <= 0 or not np.isfinite(w).all() or np.any(w <= 0):
+        raise ValueError("radius and weights must be strictly positive and finite")
+
+    def accepted(radii):
+        if not np.isfinite(radii).all() or np.any(radii <= 0) or np.any(radii > parent):
+            return False
+        # Dimensionless check: squared physical radii can overflow/underflow.
+        return abs(float(np.sum((radii / parent) ** 2)) - 1.0) <= 1e-12
+
+    with np.errstate(over="ignore", invalid="ignore", divide="ignore", under="ignore"):
+        total = np.sum(w)
+        if np.isfinite(total):
+            # Exact original arithmetic for ordinary valid splits and meshes.
+            ratios = w / total
+            ordinary = parent * np.sqrt(ratios)
+            if np.all(ratios >= np.finfo(np.float64).tiny) and accepted(ordinary):
+                return ordinary
+        # sqrt each weight before scaling to avoid lost tiny positive ratios,
+        # and never square a huge radius or sum huge raw weights.
+        roots = np.sqrt(w)
+        scale = float(roots.max())
+        normalized = roots / scale
+        norm = float(np.sqrt(np.sum(normalized * normalized)))
+        radii = parent * (normalized / norm)
+        # For a tiny subnormal ratio and large parent, normalize the parent
+        # before multiplying so that a representable small radius is retained.
+        tiny = normalized < np.finfo(np.float64).tiny
+        if parent > 1.0 and np.any(tiny):
+            radii[tiny] = (parent / scale) * (roots[tiny] / norm)
+        if not accepted(radii):
+            raise ValueError("positive area-preserving split not representable as float64")
+        return radii
 
 
 class _MeshBuilder:
