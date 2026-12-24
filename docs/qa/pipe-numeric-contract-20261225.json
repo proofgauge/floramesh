@@ -1,0 +1,74 @@
+{
+  "sakura-cherry:None": {
+    "glb": "f50f0581659a2861bef935a9d023ee0bad99dd818bda69aaa470371a20f5313b",
+    "v": 4414,
+    "tri": 7948,
+    "pipe": 2.1826656765362277e-16
+  },
+  "sakura-cherry:77": {
+    "glb": "42778608100b8a44fe1cfc44835ff743b0c4e332add28c6d8af76a17bc16b596",
+    "v": 4042,
+    "tri": 7248,
+    "pipe": 2.3054304782265386e-16
+  },
+  "ancient-oak:None": {
+    "glb": "085c01a7c92e05d65553af63b11bddb9a45b1469cd59c5163a72cd4ea92c119b",
+    "v": 4778,
+    "tri": 8848,
+    "pipe": 1.9144149751601216e-16
+  },
+  "ancient-oak:77": {
+    "glb": "25fc0250f582f05b584d3ae23132145d054fd71fa2779e0c69512ecfc8ec44fc",
+    "v": 5634,
+    "tri": 10440,
+    "pipe": 2.0829928440476913e-16
+  },
+  "alpine-spruce:None": {
+    "glb": "495eb488ba36858e2303aac7757856777ae916174391bad78d705d5a5bf176b1",
+    "v": 6647,
+    "tri": 11607,
+    "pipe": 4.900014483698811e-16
+  },
+  "alpine-spruce:77": {
+    "glb": "19de63caee5abcf4044582ab0ddcf1fd49cefea86019fdd4c0ea79844824833e",
+    "v": 6647,
+    "tri": 11607,
+    "pipe": 4.900014483698811e-16
+  },
+  "bonsai-pine:None": {
+    "glb": "24f46086a81b07fcebe3220d1d6e2b4ba6a1cb502a8953010820e833257f31f3",
+    "v": 2034,
+    "tri": 3784,
+    "pipe": 1.4272545037013088e-16
+  },
+  "bonsai-pine:77": {
+    "glb": "77a9472a359d0625f229ac9a4a94cd883d0ce3a927bc351baaf10424270b339f",
+    "v": 2034,
+    "tri": 3784,
+    "pipe": 1.6587641974567312e-16
+  },
+  "tropical-palm:None": {
+    "glb": "9bc85bd979d7bcf70fc2301a9b30b0fe738396086e8d768b2c479d9cc2d60058",
+    "v": 2741,
+    "tri": 3200,
+    "pipe": 3.1112321294923797e-16
+  },
+  "tropical-palm:77": {
+    "glb": "909855ebc605a4969896d3b05a4c5c6332ae74a07f071c747c24e7c071291dfc",
+    "v": 2741,
+    "tri": 3200,
+    "pipe": 3.1112321294923797e-16
+  },
+  "autumn-maple:None": {
+    "glb": "91623b75b5a7d2a6ab5a2a188461885788f9e8e7cdb8ab08c10ea816148c13a9",
+    "v": 9984,
+    "tri": 18060,
+    "pipe": 2.7711953869869607e-16
+  },
+  "autumn-maple:77": {
+    "glb": "63717dab64aa3644eb75d7390bdbc078e990cf71c90db4431ec5e458d7adf7f0",
+    "v": 9022,
+    "tri": 16296,
+    "pipe": 3.264388397849099e-16
+  }
+}
