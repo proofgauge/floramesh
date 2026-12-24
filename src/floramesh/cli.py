@@ -1,0 +1,143 @@
+"""Command-line interface for floramesh."""
+
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+
+from .exporter import export_glb, export_obj
+from .generator import FloraParams, generate_flora
+from .presets import PRESETS, list_presets
+from .renderer import render_demo_gif, render_flora, render_proof_sheet
+from .studio import run_studio
+
+
+def _add_flora_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--preset",
+        default="sakura-cherry",
+        choices=list(PRESETS.keys()),
+        help="Botanical species preset slug",
+    )
+    parser.add_argument("--seed", type=int, default=None, help="Deterministic RNG seed")
+    parser.add_argument("--depth", type=int, default=None, help="Recursive branch depth (2-5)")
+    parser.add_argument("--spread", type=float, default=None, help="Crown spread multiplier (0.5-1.8)")
+    parser.add_argument("--foliage", type=float, default=None, help="Foliage density multiplier (0.4-2.0)")
+    parser.add_argument("--wind", type=float, default=None, help="Wind lean strength (-0.7 to 0.7)")
+    parser.add_argument("--no-plinth", action="store_true", help="Omit the circular ground plinth")
+
+
+def _params_from_args(args: argparse.Namespace) -> FloraParams:
+    return FloraParams(
+        preset=args.preset,
+        seed=args.seed,
+        branch_depth=args.depth,
+        crown_spread=args.spread,
+        foliage_density=args.foliage,
+        wind_lean=args.wind,
+        include_plinth=not args.no_plinth,
+    )
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(
+        prog="floramesh",
+        description="Commercial-use procedural 3D tree & botanical mesh generator (.glb / .obj).",
+    )
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("list", help="List all built-in botanical species presets")
+
+    p_exp = sub.add_parser("export", help="Export a 3D tree mesh as binary glTF 2.0 (.glb) or Wavefront (.obj)")
+    _add_flora_args(p_exp)
+    p_exp.add_argument("--format", choices=["glb", "obj"], default="glb", help="Output 3D format")
+    p_exp.add_argument("-o", "--output", required=True, help="Output file path (.glb or .obj)")
+
+    p_ren = sub.add_parser("render", help="Render a 3D studio-turntable PNG preview on CPU")
+    _add_flora_args(p_ren)
+    p_ren.add_argument("-o", "--output", required=True, help="Output PNG file path")
+    p_ren.add_argument("--width", type=int, default=800, help="Image width in pixels")
+    p_ren.add_argument("--height", type=int, default=600, help="Image height in pixels")
+    p_ren.add_argument("--azimuth", type=float, default=None, help="Camera azimuth angle in degrees")
+    p_ren.add_argument("--elevation", type=float, default=None, help="Camera elevation angle in degrees")
+    p_ren.add_argument("--no-hud", action="store_true", help="Hide HUD overlay")
+
+    p_sheet = sub.add_parser("sheet", help="Render a 3x2 comparison proof sheet across all 6 species")
+    p_sheet.add_argument("-o", "--output", default="docs/proof-sheet.png", help="Output PNG path")
+
+    p_demo = sub.add_parser("demo", help="Render a 3D studio-turntable demo GIF")
+    p_demo.add_argument("-o", "--output", default="docs/demo.gif", help="Output GIF path")
+    p_demo.add_argument("--width", type=int, default=480, help="GIF width")
+    p_demo.add_argument("--height", type=int, default=270, help="GIF height")
+    p_demo.add_argument("--fps", type=int, default=10, help="Frames per second")
+
+    p_studio = sub.add_parser("studio", help="Launch the local dark-mode interactive web studio")
+    p_studio.add_argument("--host", default="127.0.0.1", help="Bind host")
+    p_studio.add_argument("--port", type=int, default=8765, help="Bind port")
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+
+    if args.command == "list":
+        print(f"{'PRESET':<16} {'SPECIES':<24} {'SCIENTIFIC NAME':<22} DESCRIPTION")
+        print("-" * 96)
+        for p in list_presets():
+            print(f"{p.name:<16} {p.display_name:<24} {p.scientific_name:<22} {p.description}")
+        return 0
+
+    if args.command == "export":
+        flora = generate_flora(_params_from_args(args))
+        if args.format == "glb":
+            out = export_glb(flora, args.output)
+            print(
+                f"Exported {out} ({out.stat().st_size:,} bytes) | "
+                f"{flora.stats.vertex_count:,} verts, {flora.stats.triangle_count:,} tris, "
+                f"{flora.stats.branch_count} branches"
+            )
+        else:
+            obj_p, mtl_p = export_obj(flora, args.output)
+            print(
+                f"Exported {obj_p} + {mtl_p} | "
+                f"{flora.stats.vertex_count:,} verts, {flora.stats.triangle_count:,} tris"
+            )
+        return 0
+
+    if args.command == "render":
+        flora = generate_flora(_params_from_args(args))
+        img = render_flora(
+            flora,
+            width=args.width,
+            height=args.height,
+            azimuth=args.azimuth,
+            elevation=args.elevation,
+            hud=not args.no_hud,
+        )
+        out = Path(args.output)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        img.save(out, format="PNG")
+        print(f"Rendered {out} ({img.width}x{img.height})")
+        return 0
+
+    if args.command == "sheet":
+        img = render_proof_sheet(args.output)
+        print(f"Rendered proof sheet {args.output} ({img.width}x{img.height})")
+        return 0
+
+    if args.command == "demo":
+        out = render_demo_gif(args.output, width=args.width, height=args.height, fps=args.fps)
+        print(f"Rendered demo GIF {out} ({out.stat().st_size:,} bytes)")
+        return 0
+
+    if args.command == "studio":
+        run_studio(host=args.host, port=args.port)
+        return 0
+
+    return 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

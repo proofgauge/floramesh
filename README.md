@@ -1,0 +1,95 @@
+# floramesh
+
+Commercial-use, MIT-licensed **procedural 3D tree & botanical asset generator** in pure Python + NumPy. Synthesize realistic 3D branching trunks, limbs, and foliage canopies from a deterministic seed and export **spec-compliant binary glTF 2.0 (`.glb`)** and **Wavefront (`.obj` + `.mtl`)** ready for Blender, Unity, Unreal Engine, Godot, and Three.js.
+
+Completes the commercial-use procedural 3D asset trio alongside [`citymesh`](https://github.com/proofgauge/citymesh) and [`terramesh`](https://github.com/proofgauge/terramesh).
+
+![floramesh 3D turntable demo](docs/demo.gif)
+
+## 6 Built-In Botanical Species
+
+![floramesh 6-species proof sheet](docs/proof-sheet.png)
+
+| Preset | Species | Scientific Name | Silhouette & Botanical Features |
+| --- | --- | --- | --- |
+| `sakura-cherry` | Sakura Cherry | *Prunus × yedoensis* | Dark gnarled bark, spreading limbs, blush-pink blossom clouds, fallen petals on mossy plinth |
+| `ancient-oak` | Ancient Oak | *Quercus robur* | Thick fluted buttressed trunk, spreading horizontal boughs, sunlit emerald-olive dome |
+| `alpine-spruce` | Alpine Spruce | *Picea abies* | Tall conical evergreen spire, whorled drooping needle boughs, snow-dusted upper tips |
+| `bonsai-pine` | Bonsai Black Pine | *Pinus thunbergii* | Sculptural S-curved windswept trunk, flat layered horizontal Japanese needle pads |
+| `tropical-palm` | Tropical Coconut Palm | *Cocos nucifera* | Curved ringed palm trunk, radiating arched feather fronds, coconut cluster at crownshaft |
+| `autumn-maple` | Autumn Momiji Maple | *Acer palmatum* | Graceful 3-stem trunk, fiery crimson/vermilion/amber autumn foliage, fallen leaves |
+
+## Engineering Highlights
+
+- **Leonardo da Vinci's Pipe Model**: Every branch junction conserves cross-sectional area ($r_{\text{parent}}^2 = \sum r_{\text{child}}^2$), paired with phototropism upward bend, wind lean, gnarl/twist, root flare, and trunk fluting.
+- **Zero-Texture Vertex-Color PBR**: Exported `.glb` meshes carry smooth outward vertex normals (`NORMAL`) and linear RGB vertex colors (`COLOR_0`) shading sunlit crown tips vs. shaded interior foliage—drop them straight into any 3D engine with no external texture files required.
+- **100% CPU-Only & MIT Licensed**: No GPU, no Blender runtime, no restrictive asset licenses. Everything you generate is yours for commercial games, architectural visualization, or WebGL scenes.
+
+## Quickstart
+
+```bash
+pip install -e .
+
+# List all 6 species presets
+floramesh list
+
+# Export commercial-use binary glTF 2.0 (.glb)
+floramesh export --preset sakura-cherry --format glb -o sakura.glb
+
+# Export Wavefront .obj + .mtl (without the circular studio plinth)
+floramesh export --preset ancient-oak --format obj --no-plinth -o oak.obj
+
+# Render a 3D studio-turntable PNG preview on CPU
+floramesh render --preset bonsai-pine --seed 412 -o bonsai.png
+
+# Generate the 3x2 species proof sheet or turntable GIF
+floramesh sheet -o docs/proof-sheet.png
+floramesh demo -o docs/demo.gif
+
+# Launch the dark-mode local interactive web studio
+floramesh studio --port 8765
+```
+
+## Interactive Local Studio (`floramesh studio`)
+
+Run `floramesh studio` and open `http://127.0.0.1:8765` for a dark-mode browser UI with live sliders for **Species Preset**, **Seed** (+ Randomize), **Branch Depth**, **Crown Spread**, **Foliage Density**, **Wind Lean**, **Turntable Angle**, and one-click `.glb` / `.obj` (ZIP) / `.png` downloads.
+
+## Python API
+
+```python
+from floramesh import FloraParams, export_glb, export_obj, generate_flora, render_flora
+
+flora = generate_flora(
+    FloraParams(
+        preset="sakura-cherry",
+        seed=104,
+        branch_depth=4,
+        crown_spread=1.25,
+        foliage_density=1.4,
+        wind_lean=0.1,
+    )
+)
+export_glb(flora, "sakura.glb")
+export_obj(flora, "sakura.obj")
+render_flora(flora, width=960, height=720).save("sakura.png")
+```
+
+## Engine Import Guide (`.glb` & `.obj`)
+
+- **Blender (3.6+ / 4.x)**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Materials automatically bind `COLOR_0` vertex colors to Principled BSDF Base Color; toggle `--no-plinth` if you only want the tree.
+- **Unity (2022+ / Unity 6)**: Drag `.glb` into `Assets/` (using `glTFast` or `UnityGLTF`), or import `.obj` + `.mtl` directly. Scale is 1 unit = 1 meter, Y-up.
+- **Unreal Engine 5**: Drag `.glb` into the Content Browser (native glTF importer). Enable *Vertex Color* in your Foliage Material (`VertexColor -> Base Color`).
+- **Godot 4**: Drop `.glb` directly into `res://`—Godot imports glTF 2.0 scenes with PBR materials and vertex colors out of the box.
+- **Three.js**: Load with `GLTFLoader`; `MeshStandardMaterial` automatically multiplies `vertexColors` from `COLOR_0`.
+
+## Development
+
+```bash
+pip install -e ".[dev]"
+ruff check .
+pytest
+```
+
+## License
+
+MIT License — see [LICENSE](LICENSE). Free for commercial and personal use.
