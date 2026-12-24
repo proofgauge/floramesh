@@ -22,6 +22,7 @@ class FloraParams:
     wind_lean: float | None = None
     include_plinth: bool = True
     palm_leaflet_detail: bool = False  # opt-in folded pinnate coconut leaflet mesh
+    palm_crown_phyllotaxis: bool = False  # optional ranked crown; requires leaflet detail
 
 
 @dataclass(frozen=True)
@@ -323,6 +324,7 @@ def _add_tube(
     ring_ridges: float = 0.0,
     cap_tip: bool = True,
     rng: np.random.Generator | None = None,
+    initial_u: np.ndarray | None = None,
 ) -> None:
     """Sweep a tapered tubular branch along a 3D polyline with parallel-transport frames."""
     n_pts = points.shape[0]
@@ -336,6 +338,9 @@ def _add_tube(
     tangents[-1] = _normalize(points[-1] - points[-2])
 
     u, v = _ortho_frame(tangents[0])
+    if initial_u is not None:
+        u = _normalize(initial_u - np.dot(initial_u, tangents[0]) * tangents[0])
+        v = _normalize(np.cross(tangents[0], u))
     angles = np.linspace(0.0, 2.0 * math.pi, sides, endpoint=False)
     cos_a = np.cos(angles)
     sin_a = np.sin(angles)
@@ -955,6 +960,34 @@ def _add_palm_pinnate_leaflets(
     builder.add(np.vstack(positions), np.vstack(colors), np.vstack(indices))
 
 
+def _palm_ranked_crown_spine(
+    crown: np.ndarray, radial: np.ndarray, total_length: float,
+    rank: int, count: int, segments: int = 12,
+) -> np.ndarray:
+    """A planar frond with rank-dependent petiole angle and fixed arclength.
+
+    The rank-14 horizontal transition and age trend follow coconut field
+    observations. Exact +70/0/-32 degree anchors, terminal bends, and
+    interpolation are our geometric approximation, not calibrated mechanics.
+    """
+    if not 1 <= rank <= count or count < 20:
+        raise ValueError("ranked palm requires a valid mature crown rank")
+    petiole_angle = float(np.interp(rank, (1, 14, count), (70.0, 0.0, -32.0)))
+    tip_drop = float(np.interp(rank, (1, 14, count), (30.0, 45.0, 45.0)))
+    # The measured biological station is the petiole/rachis joint (roughly
+    # 1/4 of total leaf length), not the apex insertion at the trunk.
+    u = (np.arange(segments, dtype=np.float64) + 0.5) / segments
+    angle = np.deg2rad(np.interp(
+        u, (0.0, 0.25, 1.0),
+        (min(85.0, petiole_angle + 10.0), petiole_angle, petiole_angle - tip_drop),
+    ))
+    segments_v = radial[None, :] * np.cos(angle)[:, None]
+    segments_v[:, 1] = np.sin(angle)
+    return crown[None, :] + np.vstack((
+        np.zeros((1, 3)), np.cumsum(segments_v * (total_length / segments), axis=0),
+    ))
+
+
 def _generate_palm(
     preset: SpeciesPreset,
     bark_builder: _MeshBuilder,
@@ -967,6 +1000,7 @@ def _generate_palm(
     wind_lean: float,
     rng: np.random.Generator,
     palm_leaflet_detail: bool = False,
+    palm_crown_phyllotaxis: bool = False,
 ) -> tuple[int, int]:
     """Generate a curved ringed tropical coconut palm with arched feather fronds & coconuts."""
     height = preset.trunk_height
@@ -999,6 +1033,9 @@ def _generate_palm(
 
     crown_pos = pts_arr[-1]
     n_fronds = max(9, int(round(13 * foliage_density)))
+    if palm_crown_phyllotaxis:
+        n_fronds = max(20, min(40, int(round(28 * foliage_density / preset.foliage_density))))
+    azimuth0 = float(rng.uniform(0.0, 2.0 * math.pi)) if palm_crown_phyllotaxis else 0.0
     frond_radii = pipe_model_child_radii(float(rads_arr[-1]), np.ones(n_fronds))
     pipe_splits.append((float(rads_arr[-1]), [float(r) for r in frond_radii]))
 
@@ -1009,8 +1046,14 @@ def _generate_palm(
 
     branch_count = 1 + n_fronds
     for f in range(n_fronds):
-        tier = f % 3
-        az = (2.0 * math.pi * f) / n_fronds + float(rng.uniform(-0.14, 0.14))
+        if palm_crown_phyllotaxis:
+            rank = f + 1
+            tier = 0 if rank <= 6 else (1 if rank <= 14 else 2)
+            # Successive leaf ranks rotate by 138 degrees (near 2/5).
+            az = azimuth0 + f * math.radians(138.0)
+        else:
+            tier = f % 3
+            az = (2.0 * math.pi * f) / n_fronds + float(rng.uniform(-0.14, 0.14))
         flen = (2.45 + 0.35 * (tier == 1) - 0.25 * (tier == 0)) * crown_spread * float(rng.uniform(0.92, 1.08))
         elev_start = 0.85 if tier == 0 else (0.52 if tier == 1 else 0.24)
         droop_amt = 0.95 if tier == 0 else (1.55 if tier == 1 else 2.05)
@@ -1038,7 +1081,10 @@ def _generate_palm(
             legacy_base = 2.45 + 0.35 * (tier == 1) - 0.25 * (tier == 0)
             variation = flen / (legacy_base * crown_spread)
             target = (4.50, 4.90, 5.15)[tier] * (crown_spread / 1.12) * variation
-            spine_arr = crown_pos + (spine_arr - crown_pos) * (target / old_length)
+            if palm_crown_phyllotaxis:
+                spine_arr = _palm_ranked_crown_spine(crown_pos, rad_dir, target, rank, n_fronds, n_seg)
+            else:
+                spine_arr = crown_pos + (spine_arr - crown_pos) * (target / old_length)
         _add_tube(
             foliage_builder,
             spine_arr,
@@ -1048,6 +1094,7 @@ def _generate_palm(
             bark_tip=preset.foliage_sun,
             cap_tip=True,
             rng=rng,
+            initial_u=-side_dir if palm_crown_phyllotaxis else None,
         )
 
         if palm_leaflet_detail:
@@ -1103,6 +1150,10 @@ def generate_flora(params: FloraParams | None = None) -> FloraMesh:
         raise ValueError("palm_leaflet_detail must be a bool")
     if cfg.palm_leaflet_detail and preset.archetype != "palm":
         raise ValueError("palm_leaflet_detail is only supported by tropical-palm")
+    if type(cfg.palm_crown_phyllotaxis) is not bool:
+        raise ValueError("palm_crown_phyllotaxis must be a bool")
+    if cfg.palm_crown_phyllotaxis and not cfg.palm_leaflet_detail:
+        raise ValueError("palm_crown_phyllotaxis requires palm_leaflet_detail")
     seed = preset.default_seed if cfg.seed is None else int(cfg.seed)
     branch_depth = preset.branch_depth if cfg.branch_depth is None else max(2, min(5, int(cfg.branch_depth)))
     crown_spread = preset.crown_spread if cfg.crown_spread is None else max(0.5, min(1.8, float(cfg.crown_spread)))
@@ -1143,6 +1194,7 @@ def generate_flora(params: FloraParams | None = None) -> FloraMesh:
             wind_lean=wind_lean,
             rng=rng,
             palm_leaflet_detail=cfg.palm_leaflet_detail,
+            palm_crown_phyllotaxis=cfg.palm_crown_phyllotaxis,
         )
     else:
         tip_records: list[tuple[np.ndarray, np.ndarray, float, int]] = []
