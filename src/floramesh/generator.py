@@ -23,6 +23,7 @@ class FloraParams:
     include_plinth: bool = True
     palm_leaflet_detail: bool = False  # opt-in folded pinnate coconut leaflet mesh
     palm_crown_phyllotaxis: bool = False  # optional ranked crown; requires leaflet detail
+    palm_rachis_twist: bool = False  # experimental distal twist; requires leaflet detail
 
 
 @dataclass(frozen=True)
@@ -325,11 +326,16 @@ def _add_tube(
     cap_tip: bool = True,
     rng: np.random.Generator | None = None,
     initial_u: np.ndarray | None = None,
-) -> None:
+    ring_twist: np.ndarray | None = None,
+) -> np.ndarray | None:
     """Sweep a tapered tubular branch along a 3D polyline with parallel-transport frames."""
     n_pts = points.shape[0]
     if n_pts < 2:
-        return
+        return None
+    if ring_twist is not None:
+        ring_twist = np.asarray(ring_twist, dtype=np.float64)
+        if ring_twist.shape != (n_pts,) or not np.isfinite(ring_twist).all():
+            raise ValueError("ring_twist requires one finite angle per ring")
 
     tangents = np.zeros_like(points, dtype=np.float64)
     tangents[0] = _normalize(points[1] - points[0])
@@ -373,7 +379,13 @@ def _add_tube(
             ridge = 1.0 + ring_ridges * math.sin(i * 2.55)
             ring_r *= ridge
 
-        radial = cos_a[:, None] * u[None, :] + sin_a[:, None] * v[None, :]
+        if ring_twist is not None and ring_twist[i] != 0.0:
+            angle = float(ring_twist[i])
+            ru = math.cos(angle) * u + math.sin(angle) * v
+            rv = -math.sin(angle) * u + math.cos(angle) * v
+            radial = cos_a[:, None] * ru[None, :] + sin_a[:, None] * rv[None, :]
+        else:
+            radial = cos_a[:, None] * u[None, :] + sin_a[:, None] * v[None, :]
         ring_pos = points[i][None, :] + ring_r[:, None] * radial
         verts_list.append(ring_pos)
 
@@ -406,6 +418,8 @@ def _add_tube(
             faces.append([last_ring + s, last_ring + sn, tip_idx])
 
     builder.add(verts, cols, np.asarray(faces, dtype=np.uint32))
+    # The optional caller needs the actual ring surface edges for pinna roots.
+    return np.asarray(verts_list) if ring_twist is not None else None
 
 
 def _add_foliage_lobe(
@@ -909,12 +923,14 @@ def _palm_pinnate_leaflet(
 def _add_palm_pinnate_leaflets(
     builder: _MeshBuilder, spine: np.ndarray, spine_r: np.ndarray,
     side: np.ndarray, crown_spread: float, tier: int, preset: SpeciesPreset,
+    twisted_rings: np.ndarray | None = None, ring_twist: np.ndarray | None = None,
 ) -> None:
     """Place a species-informed, opt-in set of 90 pairs on the existing rachis.
 
     The bare proximal quarter and regular paired stations are measured by
     polyline arclength. Side attachments use the swept tube's actual side
-    edge (the tube frame's lateral direction is constant in this plane).
+    edge. In the optional torsion experiment the edge and local blade
+    frame follow the actual rotated rings instead of a fixed plane.
     """
     arc = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(spine, axis=0), axis=1))]
     pitch = 0.75 * arc[-1] / _PALM_PINNATE_PAIRS
@@ -945,19 +961,40 @@ def _add_palm_pinnate_leaflets(
             root = (1.0 - f) * spine[j] + f * spine[j + 1]
             radius = (1.0 - f) * spine_r[j] + f * spine_r[j + 1]
             root += sign * side * radius
+            local_side = side
+            if twisted_rings is not None and (ring_twist[j] != 0.0 or ring_twist[j + 1] != 0.0):
+                edge_idx = 0 if sign < 0 else 2
+                center = (1.0 - f) * spine[j] + f * spine[j + 1]
+                root = (1.0 - f) * twisted_rings[j, edge_idx] + f * twisted_rings[j + 1, edge_idx]
+                lateral = sign * (root - center)
+                local_side = _normalize(lateral - np.dot(lateral, tan) * tan)
             # A small coherent, deterministic tip variation avoids stamping
             # 180 identical blades. Older lower fronds droop more strongly.
             phase = n * 0.61 + sign * 0.37
             blade_length = length * (1.0 + 0.045 * math.sin(phase))
             bend = (0.28, 0.78, 1.35)[tier] * (1.0 + 0.09 * math.cos(phase))
             verts, cols, faces = _palm_pinnate_leaflet(
-                root, tan, side, sign, blade_length, width, bend,
+                root, tan, local_side, sign, blade_length, width, bend,
                 base, tip_color,
             )
             indices.append(faces + 11 * len(positions))
             positions.append(verts)
             colors.append(cols)
     builder.add(np.vstack(positions), np.vstack(colors), np.vstack(indices))
+
+
+def _palm_distal_rachis_twist(spine: np.ndarray, handedness: float) -> np.ndarray:
+    """A geometric quarter-turn over the distal half of the blade-bearing rachis.
+
+    The prior design reserves 25% of the full leaf for its petiole, so
+    the midpoint of the remaining rachis is at 62.5% of the total
+    arclength. Kew describes a distal half twist of 90 degrees.
+    Its smoothstep distribution and the chosen signs are artistic choices,
+    not measurements of a live palm's torsional stiffness.
+    """
+    arc = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(spine, axis=0), axis=1))]
+    t = np.clip((arc / arc[-1] - 0.625) / 0.375, 0.0, 1.0)
+    return handedness * (math.pi / 2.0) * t * t * (3.0 - 2.0 * t)
 
 
 def _palm_ranked_crown_spine(
@@ -1001,6 +1038,7 @@ def _generate_palm(
     rng: np.random.Generator,
     palm_leaflet_detail: bool = False,
     palm_crown_phyllotaxis: bool = False,
+    palm_rachis_twist: bool = False,
 ) -> tuple[int, int]:
     """Generate a curved ringed tropical coconut palm with arched feather fronds & coconuts."""
     height = preset.trunk_height
@@ -1085,7 +1123,8 @@ def _generate_palm(
                 spine_arr = _palm_ranked_crown_spine(crown_pos, rad_dir, target, rank, n_fronds, n_seg)
             else:
                 spine_arr = crown_pos + (spine_arr - crown_pos) * (target / old_length)
-        _add_tube(
+        ring_twist = _palm_distal_rachis_twist(spine_arr, 1.0 if f % 2 == 0 else -1.0) if palm_rachis_twist else None
+        twisted_rings = _add_tube(
             foliage_builder,
             spine_arr,
             np.asarray(spine_r, dtype=np.float64),
@@ -1094,12 +1133,14 @@ def _generate_palm(
             bark_tip=preset.foliage_sun,
             cap_tip=True,
             rng=rng,
-            initial_u=-side_dir if palm_crown_phyllotaxis else None,
+            initial_u=-side_dir if palm_crown_phyllotaxis or palm_rachis_twist else None,
+            ring_twist=ring_twist,
         )
 
         if palm_leaflet_detail:
             _add_palm_pinnate_leaflets(
                 foliage_builder, spine_arr, np.asarray(spine_r), side_dir, crown_spread, tier, preset,
+                twisted_rings=twisted_rings, ring_twist=ring_twist,
             )
             continue
 
@@ -1154,6 +1195,10 @@ def generate_flora(params: FloraParams | None = None) -> FloraMesh:
         raise ValueError("palm_crown_phyllotaxis must be a bool")
     if cfg.palm_crown_phyllotaxis and not cfg.palm_leaflet_detail:
         raise ValueError("palm_crown_phyllotaxis requires palm_leaflet_detail")
+    if type(cfg.palm_rachis_twist) is not bool:
+        raise ValueError("palm_rachis_twist must be a bool")
+    if cfg.palm_rachis_twist and not cfg.palm_leaflet_detail:
+        raise ValueError("palm_rachis_twist requires palm_leaflet_detail")
     seed = preset.default_seed if cfg.seed is None else int(cfg.seed)
     branch_depth = preset.branch_depth if cfg.branch_depth is None else max(2, min(5, int(cfg.branch_depth)))
     crown_spread = preset.crown_spread if cfg.crown_spread is None else max(0.5, min(1.8, float(cfg.crown_spread)))
@@ -1195,6 +1240,7 @@ def generate_flora(params: FloraParams | None = None) -> FloraMesh:
             rng=rng,
             palm_leaflet_detail=cfg.palm_leaflet_detail,
             palm_crown_phyllotaxis=cfg.palm_crown_phyllotaxis,
+            palm_rachis_twist=cfg.palm_rachis_twist,
         )
     else:
         tip_records: list[tuple[np.ndarray, np.ndarray, float, int]] = []
