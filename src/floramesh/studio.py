@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import math
 import zipfile
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -14,8 +15,14 @@ from urllib.parse import parse_qs, urlparse
 from ._mesh_export import check_generation_settings
 from .exporter import build_glb_bytes, build_obj_mtl
 from .generator import FloraMesh, FloraParams, generate_flora
-from .presets import list_presets
+from .presets import get_preset, list_presets
 from .renderer import render_flora
+
+_PREVIEW_SIZES = {
+    "landscape": (820, 580),
+    "portrait": (580, 820),
+    "square": (720, 720),
+}
 
 
 def _parse_params(qs: dict[str, list[str]]) -> tuple[FloraParams, float, float]:
@@ -51,7 +58,14 @@ def _parse_params(qs: dict[str, list[str]]) -> tuple[FloraParams, float, float]:
     check_generation_settings(params)
     az = _get_float("azimuth")
     el = _get_float("elevation")
-    return params, (34.0 if az is None else az), (18.0 if el is None else el)
+    if any(v is not None and not math.isfinite(v) for v in (az, el)):
+        raise ValueError("Camera angles must be finite")
+    species = get_preset(preset)
+    return (
+        params,
+        species.camera_azimuth if az is None else az,
+        species.camera_elevation if el is None else el,
+    )
 
 
 def _preset_payload() -> list[dict[str, Any]]:
@@ -92,7 +106,7 @@ _STUDIO_HTML_TEMPLATE = """<!DOCTYPE html>
   body {
     margin: 0; font-family: system-ui, -apple-system, Segoe UI, sans-serif;
     background: var(--bg); color: var(--text);
-    display: grid; grid-template-columns: 330px 1fr; min-height: 100vh;
+    display: grid; grid-template-columns: 330px minmax(0, 1fr); min-height: 100vh;
   }
   aside {
     background: var(--panel); border-right: 1px solid var(--border);
@@ -103,6 +117,7 @@ _STUDIO_HTML_TEMPLATE = """<!DOCTYPE html>
   label { display: flex; flex-direction: column; gap: 5px; font-size: 0.84rem; color: var(--muted); }
   .row { display: flex; justify-content: space-between; align-items: center; color: var(--text); }
   select, input[type="number"] {
+    width: 100%; min-width: 0;
     background: #0d121a; color: var(--text); border: 1px solid var(--border);
     border-radius: 6px; padding: 7px 9px; font-size: 0.9rem;
   }
@@ -115,6 +130,8 @@ _STUDIO_HTML_TEMPLATE = """<!DOCTYPE html>
     font-size: 0.84rem; font-weight: 600; cursor: pointer;
   }
   button.primary, a.btn.primary { background: #1e4630; border-color: #2f7a4f; color: #c7f9d9; }
+  a.btn:not([href]) { opacity: 0.6; cursor: default; }
+  button[hidden] { display: none; }
   button:hover, a.btn:hover { filter: brightness(1.15); }
   main {
     display: flex; flex-direction: column; align-items: center; justify-content: center;
@@ -170,6 +187,14 @@ _STUDIO_HTML_TEMPLATE = """<!DOCTYPE html>
     <input type="range" id="wind" min="-0.7" max="0.7" step="0.01" value="0.08" />
   </label>
   <label>
+    Preview and PNG size
+    <select id="view">
+      <option value="landscape">Landscape · 820 × 580</option>
+      <option value="portrait">Portrait · 580 × 820</option>
+      <option value="square">Square · 720 × 720</option>
+    </select>
+  </label>
+  <label>
     <span class="row"><span>Turntable Angle</span><span id="azVal">34°</span></span>
     <input type="range" id="azimuth" min="0" max="360" step="1" value="34" />
   </label>
@@ -183,13 +208,16 @@ _STUDIO_HTML_TEMPLATE = """<!DOCTYPE html>
   </div>
 </aside>
 <main>
-  <img id="preview" alt="3D Botanical Preview" />
-  <div class="meta" id="stats">Loading botanical mesh...</div>
+  <img id="preview" hidden alt="3D Botanical Preview" />
+  <div class="meta" id="stats" role="status">Loading botanical mesh...</div>
+  <button type="button" id="retryBtn" hidden>Retry preview</button>
 </main>
 <script>
 const PRESETS = __PRESETS_JSON__;
 const els = {
   preset: document.getElementById("preset"),
+  view: document.getElementById("view"),
+  retry: document.getElementById("retryBtn"),
   seed: document.getElementById("seed"),
   depth: document.getElementById("depth"),
   spread: document.getElementById("spread"),
@@ -226,7 +254,8 @@ function queryStr() {
   return new URLSearchParams({
     preset: els.preset.value,
     plinth: els.plinth.checked ? "1" : "0",
-    seed: els.seed.value,
+    seed: String(els.seed.valueAsNumber),
+    view: els.view.value,
     depth: els.depth.value,
     spread: els.spread.value,
     foliage: els.foliage.value,
@@ -237,6 +266,8 @@ function queryStr() {
 }
 
 let timer = null;
+let pending = null;
+let imageUrl = null;
 function refresh() {
   document.getElementById("depthVal").textContent = els.depth.value;
   document.getElementById("spreadVal").textContent = Number(els.spread.value).toFixed(2);
@@ -245,26 +276,42 @@ function refresh() {
   document.getElementById("azVal").textContent = els.azimuth.value + "°";
 
   clearTimeout(timer);
-  if (!els.seed.validity.valid || !Number.isInteger(els.seed.valueAsNumber)) {
-    for (const a of [els.dlGlb, els.dlObj, els.dlPng]) a.removeAttribute("href");
-    els.stats.textContent = "Enter a non-negative integer seed to export.";
+  if (pending) pending.abort();
+  if (imageUrl) URL.revokeObjectURL(imageUrl);
+  imageUrl = null;
+  els.retry.hidden = true;
+  for (const a of [els.dlGlb, els.dlObj, els.dlPng]) a.removeAttribute("href");
+  if (!els.seed.validity.valid || !Number.isSafeInteger(els.seed.valueAsNumber)) {
+    els.preview.hidden = true;
+    els.stats.textContent = "Enter a seed from 0 to 9007199254740991.";
     return;
   }
+
   const q = queryStr();
   const slug = els.preset.value;
-  els.dlGlb.href = "/api/export.glb?" + q;
-  els.dlGlb.download = slug + ".glb";
-  els.dlObj.href = "/api/export.zip?" + q;
-  els.dlObj.download = slug + "-obj.zip";
-  els.dlPng.href = "/api/render.png?" + q;
-  els.dlPng.download = slug + ".png";
-
+  els.stats.textContent = "Updating preview…";
   timer = setTimeout(async function() {
-    els.preview.src = "/api/render.png?" + q + "&_=" + Date.now();
-    const res = await fetch("/api/stats?" + q);
-    if (res.ok) {
-      const s = await res.json();
-      if (q !== queryStr()) return;
+    pending = new AbortController();
+    const signal = pending.signal;
+    try {
+      // One generation provides the preview, the statistics and the downloadable PNG.
+      const res = await fetch("/api/render.png?" + q, {signal});
+      if (!res.ok) throw new Error("Preview failed");
+      const s = JSON.parse(res.headers.get("X-Floramesh-Stats"));
+      const blob = await res.blob();
+      if (signal.aborted) return;
+      imageUrl = URL.createObjectURL(blob);
+      els.preview.src = imageUrl;
+      await els.preview.decode();
+      if (signal.aborted) return;
+      els.preview.hidden = false;
+      els.preview.alt = s.display_name + " at " + els.azimuth.value + " degrees";
+      els.dlGlb.href = "/api/export.glb?" + q;
+      els.dlGlb.download = slug + ".glb";
+      els.dlObj.href = "/api/export.zip?" + q;
+      els.dlObj.download = slug + "-obj.zip";
+      els.dlPng.href = imageUrl;
+      els.dlPng.download = slug + ".png";
       els.stats.innerHTML =
         "<span><strong>" + s.display_name + "</strong></span>" +
         "<span>Verts: <strong>" + s.vertex_count.toLocaleString() + "</strong></span>" +
@@ -272,10 +319,17 @@ function refresh() {
         "<span>Branches: <strong>" + s.branch_count + "</strong></span>" +
         "<span>Tree top Y: <strong>" + s.height_m.toFixed(2) + " m</strong></span>" +
         "<span>Full height: <strong>" + s.extents_m[1].toFixed(3) + " m</strong></span>";
+    } catch {
+      if (signal.aborted) return;
+      els.preview.hidden = true;
+      els.stats.textContent = "Preview unavailable. Check the studio server and retry.";
+      els.retry.hidden = false;
     }
   }, 120);
 }
 
+els.retry.addEventListener("click", refresh);
+els.view.addEventListener("change", refresh);
 els.preset.addEventListener("change", function() { applyPresetDefaults(els.preset.value); refresh(); });
 for (const k of ["seed", "depth", "spread", "foliage", "wind", "azimuth", "plinth"]) {
   els[k].addEventListener("input", refresh);
@@ -315,6 +369,29 @@ def _build_obj_zip(flora: FloraMesh) -> bytes:
     return buf.getvalue()
 
 
+def _stats_json(flora: FloraMesh) -> str:
+    """Share the same ASCII-safe metadata across stats and preview responses."""
+    return json.dumps(
+        {
+            "preset": flora.preset.name,
+            "display_name": flora.preset.display_name,
+            "scientific_name": flora.preset.scientific_name,
+            "seed": flora.seed,
+            "vertex_count": flora.stats.vertex_count,
+            "triangle_count": flora.stats.triangle_count,
+            "branch_count": flora.stats.branch_count,
+            "foliage_clusters": flora.stats.foliage_clusters,
+            "height_m": flora.stats.height_m,
+            "extents_m": [hi - lo for lo, hi in zip(
+                flora.stats.bounds_min, flora.stats.bounds_max, strict=True
+            )],
+            "canopy_radius_m": flora.stats.canopy_radius_m,
+            "pipe_model_max_error": flora.stats.pipe_model_max_error,
+        },
+        ensure_ascii=True, allow_nan=False, separators=(",", ":"),
+    )
+
+
 class StudioHandler(BaseHTTPRequestHandler):
     """HTTP request handler serving the floramesh studio UI and asset export endpoints."""
 
@@ -328,11 +405,14 @@ class StudioHandler(BaseHTTPRequestHandler):
         *,
         status: int = HTTPStatus.OK,
         filename: str | None = None,
+        stats: str | None = None,
     ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(payload)))
         self.send_header("Cache-Control", "no-store")
+        if stats:
+            self.send_header("X-Floramesh-Stats", stats)
         if filename:
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.end_headers()
@@ -357,14 +437,30 @@ class StudioHandler(BaseHTTPRequestHandler):
             self._send_bytes(b"Not found", "text/plain; charset=utf-8", status=HTTPStatus.NOT_FOUND)
             return
 
-        download = None
+        filename = None
+        stats = None
         try:
             params, az, el = _parse_params(qs)
+            view = qs.get("view", ["landscape"])[0]
+            if view not in _PREVIEW_SIZES:
+                raise ValueError("view must be landscape, portrait or square")
             flora = generate_flora(params)
             if parsed.path == "/api/export.glb":
-                download = build_glb_bytes(flora), "model/gltf-binary", f"{flora.preset.name}.glb"
+                payload, content_type, filename = build_glb_bytes(flora), "model/gltf-binary", f"{flora.preset.name}.glb"
             elif parsed.path == "/api/export.zip":
-                download = _build_obj_zip(flora), "application/zip", f"{flora.preset.name}-obj.zip"
+                payload, content_type, filename = _build_obj_zip(flora), "application/zip", f"{flora.preset.name}-obj.zip"
+            elif parsed.path == "/api/stats":
+                payload = _stats_json(flora).encode("utf-8")
+                content_type = "application/json; charset=utf-8"
+            else:
+                width, height = _PREVIEW_SIZES[view]
+                img = render_flora(
+                    flora, width=width, height=height, azimuth=az, elevation=el, hud=True, supersample=1,
+                )
+                buf = io.BytesIO()
+                img.save(buf, format="PNG")
+                payload, content_type = buf.getvalue(), "image/png"
+                stats = _stats_json(flora)
         except Exception as exc:  # noqa: BLE001
             self._send_bytes(
                 json.dumps({"error": str(exc)}).encode("utf-8"),
@@ -373,38 +469,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             )
             return
 
-        if download is not None:
-            payload, content_type, filename = download
-            self._send_bytes(payload, content_type, filename=filename)
-            return
-
-        if parsed.path == "/api/stats":
-            body = json.dumps(
-                {
-                    "preset": flora.preset.name,
-                    "display_name": flora.preset.display_name,
-                    "scientific_name": flora.preset.scientific_name,
-                    "seed": flora.seed,
-                    "vertex_count": flora.stats.vertex_count,
-                    "triangle_count": flora.stats.triangle_count,
-                    "branch_count": flora.stats.branch_count,
-                    "foliage_clusters": flora.stats.foliage_clusters,
-                    "height_m": flora.stats.height_m,
-                    "extents_m": [hi - lo for lo, hi in zip(
-                        flora.stats.bounds_min, flora.stats.bounds_max, strict=True
-                    )],
-                    "canopy_radius_m": flora.stats.canopy_radius_m,
-                    "pipe_model_max_error": flora.stats.pipe_model_max_error,
-                }
-            ).encode("utf-8")
-            self._send_bytes(body, "application/json; charset=utf-8")
-            return
-
-        if parsed.path == "/api/render.png":
-            img = render_flora(flora, width=820, height=580, azimuth=az, elevation=el, hud=True, supersample=1)
-            buf = io.BytesIO()
-            img.save(buf, format="PNG")
-            self._send_bytes(buf.getvalue(), "image/png")
+        self._send_bytes(payload, content_type, filename=filename, stats=stats)
 
 
 def create_studio_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:

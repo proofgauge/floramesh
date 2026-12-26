@@ -43,8 +43,8 @@ floramesh export --preset ancient-oak --format obj --no-plinth -o oak.obj
 floramesh render --preset bonsai-pine --seed 412 -o bonsai.png
 
 # Generate the 3x2 species proof sheet or turntable GIF
-floramesh sheet -o docs/proof-sheet.png
-floramesh demo -o docs/demo.gif
+floramesh sheet -o proof-sheet.png
+floramesh demo -o demo.gif
 
 # Launch the dark-mode local interactive web studio
 floramesh studio --port 8765
@@ -64,9 +64,26 @@ floramesh export --preset bonsai-pine --seed 413 -o pine.glb --overwrite
 
 Meshes use right-handed coordinates, Y up, and one metre per unit. The JSON record includes the resolved generation parameters, complete mesh bounds, file sizes and SHA-256 digests. See the [export and verification guide](docs/exports.md) for replay, precision, compatibility checks and recovery limits.
 
+### Framing and image files
+
+```bash
+floramesh render --preset autumn-maple --width 100 --height 500 --azimuth 90 --elevation 68 --no-hud -o portrait.png
+floramesh demo --width 320 --height 180 --fps 24 -o spin.gif
+```
+
+Camera distance accounts for the full orbit at the chosen elevation and aspect ratio. Each side has at least 4% space around the projected mesh vertices. The framing stays fixed as the tree rotates. Shadows and text are separate overlays. Small previews abbreviate or omit labels. Use `--no-hud` for an unobstructed view. Heights include the whole mesh, including the plinth when selected.
+
+Use `.png` for `render` and `sheet`, and `.gif` for `demo`. The commands reject symlinks and protect existing files. Use `--overwrite` to replace an existing regular file. The Python helpers `render_demo_gif` and `render_proof_sheet` accept `overwrite=True`. Calling Pillow’s `Image.save` directly has its own file handling.
+
+- The standard renderer accepts positive whole dimensions up to 16,384 pixels per side and 33,177,600 pixels per image, including a complete proof sheet. The gradient is calculated in strips. Large images still need memory for the canvas, supersampling and encoding.
+- GIF output stores all frames for encoding. Limits are 4,096 frames and 268,435,456 total frame pixels. The selected rate must be an integer from 1 through 100. Delays round cumulative timestamps to GIF’s 10 ms units. Some viewers lengthen short delays.
+- Run `python -m pytest tests/test_framing.py` to check all six species at four image shapes, four azimuths and three elevations, plus file protection, timing and Studio responses.
+
 ## Interactive Local Studio (`floramesh studio`)
 
 Run `floramesh studio` and open `http://127.0.0.1:8765` for a dark-mode browser UI with live sliders for **Species Preset**, **Seed** (+ Randomize), **Branch Depth**, **Crown Spread**, **Foliage Density**, **Wind Lean**, **Turntable Angle**, a ground plinth toggle and one-click `.glb` / `.obj` + `.mtl` (ZIP) / `.png` downloads. Studio controls preserve the exact preset values, and the full mesh height includes any geometry below the origin.
+
+Choose landscape (820 × 580), portrait (580 × 820) or square (720 × 720) for a preview. The preview request also returns the mesh statistics in the `X-Floramesh-Stats` header. Download PNG saves those exact image bytes. Studio enables the download links after the new image loads. Use **Retry preview** to recover after a connection error. The standalone `/api/stats` endpoint remains available.
 
 ## Python API
 
@@ -103,8 +120,7 @@ The CPU preview also has a bounded, explicit visibility option:
 render_flora(palm, width=960, height=720, pixel_depth=True).save("palm-depth.png")
 ```
 It uses pixel-center coverage and perspective-correct per-pixel depth,
-rather than average-depth whole-polygon painting. The default rendering
-path and all geometry are unchanged. This mode is slower for some high
+rather than average-depth whole-polygon painting. Both modes use the same geometry and orbit framing. This mode is slower for some high
 resolutions, is limited to 3,000,000 raw samples (including supersampling)
 and has mesh/work budgets. See the
 [validation and limitations](docs/pixel-depth-renderer-20261225.md).
