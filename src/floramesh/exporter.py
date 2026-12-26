@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import struct
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from ._mesh_export import checked_primitives
+from ._output import check_target, write_outputs
 from .generator import FloraMesh
 
 GLB_MAGIC = b"glTF"
@@ -55,28 +59,24 @@ def build_glb_bytes(flora: FloraMesh) -> bytes:
         bin_offset += len(aligned)
         return bv_idx
 
-    for mat_name, bucket in flora.primitives.items():
-        if bucket.vertex_count == 0 or bucket.triangle_count == 0:
-            continue
-
-        spec = flora.materials[mat_name]
+    for _, spec, bucket in checked_primitives(flora):
         mat_idx = len(materials_gltf)
         materials_gltf.append(
             {
                 "name": spec.name,
                 "pbrMetallicRoughness": {
                     "baseColorFactor": [1.0, 1.0, 1.0, 1.0],
-                    "metallicFactor": round(spec.metallic, 4),
-                    "roughnessFactor": round(spec.roughness, 4),
+                    "metallicFactor": round(float(spec.metallic), 4),
+                    "roughnessFactor": round(float(spec.roughness), 4),
                 },
                 "doubleSided": bool(spec.double_sided),
             }
         )
 
-        pos = np.ascontiguousarray(bucket.positions, dtype=np.float32)
-        nrm = np.ascontiguousarray(bucket.normals, dtype=np.float32)
-        col = np.ascontiguousarray(_srgb_to_linear(bucket.colors), dtype=np.float32)
-        idx = np.ascontiguousarray(bucket.indices.reshape(-1), dtype=np.uint32)
+        pos = bucket.positions
+        nrm = bucket.normals
+        col = np.ascontiguousarray(_srgb_to_linear(bucket.colors), dtype="<f4")
+        idx = bucket.indices.reshape(-1)
 
         pos_bv = append_buffer(pos.tobytes(), 34962)
         nrm_bv = append_buffer(nrm.tobytes(), 34962)
@@ -163,19 +163,91 @@ def build_glb_bytes(flora: FloraMesh) -> bytes:
         "accessors": accessors,
     }
 
-    json_bytes = _pad4(json.dumps(gltf_doc, separators=(",", ":")).encode("utf-8"), b" ")
+    json_bytes = _pad4(json.dumps(gltf_doc, separators=(",", ":"), allow_nan=False).encode("utf-8"), b" ")
     bin_bytes = _pad4(bin_blob, b"\x00")
 
     total_length = 12 + 8 + len(json_bytes) + 8 + len(bin_bytes)
+    if total_length > 0xFFFFFFFF:
+        raise ValueError("GLB payload exceeds the 32-bit length limit")
     header = struct.pack("<4sII", GLB_MAGIC, GLB_VERSION, total_length)
     json_chunk = struct.pack("<II", len(json_bytes), CHUNK_JSON) + json_bytes
     bin_chunk = struct.pack("<II", len(bin_bytes), CHUNK_BIN) + bin_bytes
     return header + json_chunk + bin_chunk
 
 
+def _chunk(data: bytes, offset: int, kind: int) -> tuple[bytes, int]:
+    name = "JSON" if kind == CHUNK_JSON else "BIN"
+    if offset + 8 > len(data):
+        raise ValueError(f"missing GLB {name} chunk header")
+    size, actual_kind = struct.unpack_from("<II", data, offset)
+    if actual_kind != kind:
+        raise ValueError(f"expected GLB {name} chunk")
+    if size == 0 or size % 4:
+        raise ValueError(f"invalid or unaligned GLB {name} chunk length")
+    start = offset + 8
+    end = start + size
+    if end > len(data):
+        raise ValueError(f"truncated GLB {name} chunk")
+    return data[start:end], end
+
+
+def _number(record: dict, field: str, default=None) -> int:
+    value = record.get(field, default)
+    if type(value) is not int or value < 0:
+        raise ValueError(f"invalid GLB {field}")
+    return value
+
+
+def _check_layout(doc: dict, binary: bytes) -> None:
+    """Validate the single-buffer, dense accessor layout used by floramesh."""
+    asset = doc.get("asset")
+    if not isinstance(asset, dict) or asset.get("version") != "2.0":
+        raise ValueError("expected glTF asset version 2.0")
+    buffers = doc.get("buffers")
+    if not isinstance(buffers, list) or len(buffers) != 1 or not isinstance(buffers[0], dict) or "uri" in buffers[0]:
+        raise ValueError("expected one embedded GLB buffer")
+    size = _number(buffers[0], "byteLength")
+    if not size or not 0 <= len(binary) - size <= 3 or any(binary[size:]):
+        raise ValueError("BIN size or padding disagrees with buffer.byteLength")
+    views = doc.get("bufferViews")
+    accessors = doc.get("accessors")
+    if not isinstance(views, list) or not views or not isinstance(accessors, list) or not accessors:
+        raise ValueError("expected nonempty GLB bufferViews and accessors")
+    for view in views:
+        if not isinstance(view, dict) or _number(view, "buffer") != 0:
+            raise ValueError("invalid GLB bufferView")
+        length = _number(view, "byteLength")
+        if not length or _number(view, "byteOffset", 0) + length > size:
+            raise ValueError("GLB bufferView exceeds the buffer")
+    components = {5120: 1, 5121: 1, 5122: 2, 5123: 2, 5125: 4, 5126: 4}
+    widths = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}
+    for accessor in accessors:
+        if not isinstance(accessor, dict) or "sparse" in accessor:
+            raise ValueError("expected a dense GLB accessor")
+        idx = _number(accessor, "bufferView")
+        component = _number(accessor, "componentType")
+        kind = accessor.get("type")
+        if idx >= len(views) or component not in components or not isinstance(kind, str) or kind not in widths:
+            raise ValueError("unsupported GLB accessor or missing bufferView")
+        view = views[idx]
+        count = _number(accessor, "count")
+        start = _number(accessor, "byteOffset", 0)
+        unit = components[component]
+        element = widths[kind] * unit
+        stride = _number(view, "byteStride", element)
+        if (not count or stride < element or start % unit or stride % unit
+                or (view.get("byteOffset", 0) + start) % unit
+                or start + (count - 1) * stride + element > view["byteLength"]):
+            raise ValueError("misaligned or out-of-bounds GLB accessor")
+
+
+def _invalid_json_number(value: str):
+    raise ValueError(f"invalid GLB JSON number {value}")
+
+
 def parse_glb(data: bytes) -> dict[str, Any]:
-    """Parse and validate a binary glTF 2.0 (.glb) buffer, returning header, json, and bin length."""
-    if len(data) < 20:
+    """Inspect a floramesh GLB container, chunk lengths, views and dense accessor ranges."""
+    if len(data) < 12:
         raise ValueError("GLB payload too short")
     magic, version, total_len = struct.unpack_from("<4sII", data, 0)
     if magic != GLB_MAGIC:
@@ -184,47 +256,71 @@ def parse_glb(data: bytes) -> dict[str, Any]:
         raise ValueError(f"Unsupported GLB version: {version}")
     if total_len != len(data):
         raise ValueError(f"GLB length mismatch: header={total_len}, actual={len(data)}")
-
-    offset = 12
-    json_len, json_type = struct.unpack_from("<II", data, offset)
-    offset += 8
-    if json_type != CHUNK_JSON:
-        raise ValueError("First GLB chunk is not JSON")
-    if json_len % 4 != 0:
-        raise ValueError("JSON chunk length is not 4-byte aligned")
-    gltf_json = json.loads(data[offset : offset + json_len].decode("utf-8"))
-    offset += json_len
-
-    bin_len, bin_type = struct.unpack_from("<II", data, offset)
-    offset += 8
-    if bin_type != CHUNK_BIN:
-        raise ValueError("Second GLB chunk is not BIN")
-    if bin_len % 4 != 0:
-        raise ValueError("BIN chunk length is not 4-byte aligned")
-    bin_data = data[offset : offset + bin_len]
-
+    raw_json, offset = _chunk(data, 12, CHUNK_JSON)
+    binary, end = _chunk(data, offset, CHUNK_BIN)
+    if end != total_len:
+        raise ValueError("unexpected trailing bytes after GLB BIN chunk")
+    doc = json.loads(raw_json.decode("utf-8"), parse_constant=_invalid_json_number)
+    if not isinstance(doc, dict):
+        raise ValueError("expected a GLB JSON object")
+    _check_layout(doc, binary)
     return {
         "version": version,
         "total_length": total_len,
-        "json": gltf_json,
-        "bin_length": len(bin_data),
-        "bin": bin_data,
+        "json": doc,
+        "bin_length": len(binary),
+        "bin": binary,
     }
 
 
-def export_glb(flora: FloraMesh, path: str | Path) -> Path:
-    """Write a FloraMesh to a binary glTF 2.0 (.glb) file."""
+def export_paths(path: str | Path, fmt: str | None = None, *, overwrite: bool = False) -> tuple[Path, ...]:
+    """Resolve and preflight all companion files before generation or serialization."""
     out = Path(path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_bytes(build_glb_bytes(flora))
+    kind = out.suffix.lower()[1:]
+    if kind not in ("glb", "obj") or (fmt is not None and kind != fmt):
+        raise ValueError("use a .glb or .obj filename matching the selected format")
+    paths = (out,) if kind == "glb" else (out, out.with_suffix(".mtl"))
+    if kind == "obj":
+        _mtl_basename(paths[1].name)
+    for target in paths:
+        check_target(target, overwrite=overwrite)
+    return paths
+
+
+def export_glb(flora: FloraMesh, path: str | Path, *, overwrite: bool = False) -> Path:
+    """Write a checked GLB without replacing existing files unless explicitly requested."""
+    (out,) = export_paths(path, "glb", overwrite=overwrite)
+    write_outputs({out: build_glb_bytes(flora)}, overwrite=overwrite)
     return out
+
+
+def _token(value: str, field: str) -> None:
+    if not isinstance(value, str) or not value or not value.isprintable() or any(
+        ch.isspace() or ch in "#\\/" for ch in value
+    ):
+        raise ValueError(f"{field} must be one printable token without spaces, # or path separators")
+
+
+def _mtl_basename(name: str) -> None:
+    if (not isinstance(name, str) or name != name.strip() or not name.isprintable()
+            or any(ch in name for ch in "#:\\/") or not name.lower().endswith(".mtl")):
+        raise ValueError("expected one printable companion .mtl basename")
 
 
 def build_obj_mtl(flora: FloraMesh, mtl_filename: str = "flora.mtl") -> tuple[str, str]:
     """Serialize a FloraMesh into Wavefront .obj (with vertex colors) and companion .mtl text."""
+    _mtl_basename(mtl_filename)
+    _token(flora.preset.name, "species")
+    if not flora.preset.display_name.isprintable() or not flora.preset.scientific_name.isprintable():
+        raise ValueError("expected single-line species labels")
+    primitives = list(checked_primitives(flora))
+    vertices = sum(bucket.vertex_count for _, _, bucket in primitives)
+    triangles = sum(bucket.triangle_count for _, _, bucket in primitives)
     obj_lines: list[str] = [
         f"# floramesh 1.0.0 - {flora.preset.display_name} ({flora.preset.scientific_name})",
-        f"# species={flora.preset.name} seed={flora.seed} verts={flora.stats.vertex_count} tris={flora.stats.triangle_count}",
+        "# Units: metres (1 unit = 1 m). Right-handed, Y up.",
+        "# Vertex extension: v x y z r g b (sRGB).",
+        f"# species={flora.preset.name} seed={flora.seed} verts={vertices} tris={triangles}",
         f"mtllib {mtl_filename}",
         f"o {flora.preset.name}",
     ]
@@ -233,10 +329,9 @@ def build_obj_mtl(flora: FloraMesh, mtl_filename: str = "flora.mtl") -> tuple[st
     ]
 
     v_offset = 1
-    for mat_name, bucket in flora.primitives.items():
-        if bucket.vertex_count == 0 or bucket.triangle_count == 0:
-            continue
-        spec = flora.materials[mat_name]
+    for mat_name, spec, bucket in primitives:
+        _token(mat_name, "group")
+        _token(spec.name, "material")
         r, g, b = spec.base_color
         ns = max(4.0, (1.0 - spec.roughness) * 96.0)
         mtl_lines.extend(
@@ -255,16 +350,11 @@ def build_obj_mtl(flora: FloraMesh, mtl_filename: str = "flora.mtl") -> tuple[st
         obj_lines.append(f"g {mat_name}")
         obj_lines.append(f"usemtl {spec.name}")
 
-        pos = bucket.positions
-        col = bucket.colors
-        nrm = bucket.normals
-        for i in range(bucket.vertex_count):
-            px, py, pz = pos[i]
-            cr, cg, cb = col[i]
-            obj_lines.append(f"v {px:.5f} {py:.5f} {pz:.5f} {cr:.4f} {cg:.4f} {cb:.4f}")
-        for i in range(bucket.vertex_count):
-            nx, ny, nz = nrm[i]
-            obj_lines.append(f"vn {nx:.5f} {ny:.5f} {nz:.5f}")
+        # Nine significant digits round-trip float32, including small details.
+        for position, color in zip(bucket.positions, bucket.colors, strict=True):
+            obj_lines.append("v " + " ".join(f"{v:.9g}" for v in (*position, *color)))
+        for normal in bucket.normals:
+            obj_lines.append("vn " + " ".join(f"{v:.9g}" for v in normal))
         for a, b_idx, c in bucket.indices:
             ia = int(a) + v_offset
             ib = int(b_idx) + v_offset
@@ -276,12 +366,41 @@ def build_obj_mtl(flora: FloraMesh, mtl_filename: str = "flora.mtl") -> tuple[st
     return "\n".join(obj_lines) + "\n", "\n".join(mtl_lines) + "\n"
 
 
-def export_obj(flora: FloraMesh, path: str | Path) -> tuple[Path, Path]:
-    """Write Wavefront .obj and companion .mtl files."""
-    obj_path = Path(path)
-    obj_path.parent.mkdir(parents=True, exist_ok=True)
-    mtl_path = obj_path.with_suffix(".mtl")
-    obj_text, mtl_text = build_obj_mtl(flora, mtl_filename=mtl_path.name)
-    obj_path.write_text(obj_text, encoding="utf-8")
-    mtl_path.write_text(mtl_text, encoding="utf-8")
+def export_obj(flora: FloraMesh, path: str | Path, *, overwrite: bool = False) -> tuple[Path, Path]:
+    """Stage both Wavefront files before publishing the MTL followed by the OBJ."""
+    obj_path, mtl_path = export_paths(path, "obj", overwrite=overwrite)
+    obj, mtl = build_obj_mtl(flora, mtl_filename=mtl_path.name)
+    write_outputs({mtl_path: mtl.encode("utf-8"), obj_path: obj.encode("utf-8")}, overwrite=overwrite)
     return obj_path, mtl_path
+
+
+def export_report(flora: FloraMesh, paths: tuple[Path, ...]) -> dict:
+    """Reproducible export summary for CLI-generated meshes, excluding local paths and time."""
+    from . import __version__
+
+    params = {**asdict(flora.params), "seed": flora.seed}
+    for name in ("branch_depth", "crown_spread", "foliage_density", "wind_lean"):
+        if params[name] is None:
+            params[name] = getattr(flora.preset, name)
+    return {
+        "floramesh_version": __version__,
+        "numpy_version": np.__version__,
+        "format": paths[0].suffix.lower()[1:],
+        "units": "metre",
+        "up_axis": "Y",
+        "handedness": "right",
+        "parameters": params,
+        "bounds_min_m": flora.stats.bounds_min,
+        "bounds_max_m": flora.stats.bounds_max,
+        "vertex_count": flora.stats.vertex_count,
+        "triangle_count": flora.stats.triangle_count,
+        "materials": [flora.materials[name].name for name in flora.primitives],
+        "files": [
+            {"name": path.name, "bytes": path.stat().st_size, "sha256": _file_digest(path)} for path in paths
+        ],
+    }
+
+
+def _file_digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()

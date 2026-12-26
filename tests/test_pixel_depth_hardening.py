@@ -1,17 +1,16 @@
 """Strict opt-in raster input, near-plane and constant camera-Z tie regressions."""
 from __future__ import annotations
 
+import warnings
 from dataclasses import replace
 from fractions import Fraction
-import warnings
 from unittest.mock import patch
 
 import numpy as np
 import pytest
 from PIL import Image
 
-from floramesh import FloraParams, generate_flora, render_flora
-from floramesh import raster, renderer
+from floramesh import FloraParams, generate_flora, raster, render_flora, renderer
 
 
 def test_bad_numeric_metadata_and_mesh_material_arrays_reject_before_backdrop():

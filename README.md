@@ -1,6 +1,6 @@
 # floramesh
 
-Commercial-use, MIT-licensed **procedural 3D tree & botanical asset generator** in pure Python + NumPy. Synthesize realistic 3D branching trunks, limbs, and foliage canopies from a deterministic seed and export **spec-compliant binary glTF 2.0 (`.glb`)** and **Wavefront (`.obj` + `.mtl`)** ready for Blender, Unity, Unreal Engine, Godot, and Three.js.
+Commercial-use, MIT-licensed **procedural 3D tree & botanical asset generator** in pure Python + NumPy. Synthesize realistic 3D branching trunks, limbs, and foliage canopies from a deterministic seed and export **binary glTF 2.0 (`.glb`)** and **Wavefront (`.obj` + `.mtl`)** ready for Blender, Unity, Unreal Engine, Godot, and Three.js.
 
 Completes the commercial-use procedural 3D asset trio alongside [`citymesh`](https://github.com/proofgauge/citymesh) and [`terramesh`](https://github.com/proofgauge/terramesh).
 
@@ -43,16 +43,47 @@ floramesh export --preset ancient-oak --format obj --no-plinth -o oak.obj
 floramesh render --preset bonsai-pine --seed 412 -o bonsai.png
 
 # Generate the 3x2 species proof sheet or turntable GIF
-floramesh sheet -o docs/proof-sheet.png
-floramesh demo -o docs/demo.gif
+floramesh sheet -o proof-sheet.png
+floramesh demo -o demo.gif
 
 # Launch the dark-mode local interactive web studio
 floramesh studio --port 8765
 ```
 
+### Reliable exports
+
+```bash
+# The filename selects GLB or OBJ. Write a separate JSON record for replay.
+floramesh export --preset bonsai-pine --seed 412 --no-plinth -o pine.obj --json > pine-report.json
+
+# Replace a known output only when intended
+floramesh export --preset bonsai-pine --seed 413 -o pine.glb --overwrite
+```
+
+**Existing files are protected by default.** An OBJ export checks both the `.obj` and the companion `.mtl` before writing. Use `--overwrite` on the CLI or `overwrite=True` in Python to replace existing regular files. If you supply `--format`, it must agree with the filename. Invalid export inputs and file conflicts give exit code 2.
+
+Meshes use right-handed coordinates, Y up, and one metre per unit. The JSON record includes the resolved generation parameters, complete mesh bounds, file sizes and SHA-256 digests. See the [export and verification guide](docs/exports.md) for replay, precision, compatibility checks and recovery limits.
+
+### Framing and image files
+
+```bash
+floramesh render --preset autumn-maple --width 100 --height 500 --azimuth 90 --elevation 68 --no-hud -o portrait.png
+floramesh demo --width 320 --height 180 --fps 24 -o spin.gif
+```
+
+Camera distance accounts for the full orbit at the chosen elevation and aspect ratio. Each side has at least 4% space around the projected mesh vertices. The framing stays fixed as the tree rotates. Shadows and text are separate overlays. Small previews abbreviate or omit labels. Use `--no-hud` for an unobstructed view. Heights include the whole mesh, including the plinth when selected.
+
+Use `.png` for `render` and `sheet`, and `.gif` for `demo`. The commands reject symlinks and protect existing files. Use `--overwrite` to replace an existing regular file. The Python helpers `render_demo_gif` and `render_proof_sheet` accept `overwrite=True`. Calling Pillow’s `Image.save` directly has its own file handling.
+
+- The standard renderer accepts positive whole dimensions up to 16,384 pixels per side and 33,177,600 pixels per image, including a complete proof sheet. The gradient is calculated in strips. Large images still need memory for the canvas, supersampling and encoding.
+- GIF output stores all frames for encoding. Limits are 4,096 frames and 268,435,456 total frame pixels. The selected rate must be an integer from 1 through 100. Delays round cumulative timestamps to GIF’s 10 ms units. Some viewers lengthen short delays.
+- Run `python -m pytest tests/test_framing.py` to check all six species at four image shapes, four azimuths and three elevations, plus file protection, timing and Studio responses.
+
 ## Interactive Local Studio (`floramesh studio`)
 
-Run `floramesh studio` and open `http://127.0.0.1:8765` for a dark-mode browser UI with live sliders for **Species Preset**, **Seed** (+ Randomize), **Branch Depth**, **Crown Spread**, **Foliage Density**, **Wind Lean**, **Turntable Angle**, and one-click `.glb` / `.obj` (ZIP) / `.png` downloads.
+Run `floramesh studio` and open `http://127.0.0.1:8765` for a dark-mode browser UI with live sliders for **Species Preset**, **Seed** (+ Randomize), **Branch Depth**, **Crown Spread**, **Foliage Density**, **Wind Lean**, **Turntable Angle**, a ground plinth toggle and one-click `.glb` / `.obj` + `.mtl` (ZIP) / `.png` downloads. Studio controls preserve the exact preset values, and the full mesh height includes any geometry below the origin.
+
+Choose landscape (820 × 580), portrait (580 × 820) or square (720 × 720) for a preview. The preview request also returns the mesh statistics in the `X-Floramesh-Stats` header. Download PNG saves those exact image bytes. Studio enables the download links after the new image loads. Use **Retry preview** to recover after a connection error. The standalone `/api/stats` endpoint remains available.
 
 ## Python API
 
@@ -89,15 +120,16 @@ The CPU preview also has a bounded, explicit visibility option:
 render_flora(palm, width=960, height=720, pixel_depth=True).save("palm-depth.png")
 ```
 It uses pixel-center coverage and perspective-correct per-pixel depth,
-rather than average-depth whole-polygon painting. The default rendering
-path and all geometry are unchanged. This mode is slower for some high
+rather than average-depth whole-polygon painting. Both modes use the same geometry and orbit framing. This mode is slower for some high
 resolutions, is limited to 3,000,000 raw samples (including supersampling)
 and has mesh/work budgets. See the
 [validation and limitations](docs/pixel-depth-renderer-20261225.md).
 
 ## Engine Import Guide (`.glb` & `.obj`)
 
-- **Blender (3.6+ / 4.x)**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Materials automatically bind `COLOR_0` vertex colors to Principled BSDF Base Color; toggle `--no-plinth` if you only want the tree.
+GLB carries linear vertex colors. OBJ uses a common sRGB vertex-color extension with MTL diffuse colors as a fallback. Readers differ in their support for vertex colors. Extract both files from the ZIP and keep them together.
+
+- **Blender (3.6+ / 4.x)**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Materials automatically bind `COLOR_0` vertex colors to Principled BSDF Base Color; toggle `--no-plinth` if you only want the tree. For OBJ, choose Y up, −Z forward and scale 1.
 - **Unity (2022+ / Unity 6)**: Drag `.glb` into `Assets/` (using `glTFast` or `UnityGLTF`), or import `.obj` + `.mtl` directly. Scale is 1 unit = 1 meter, Y-up.
 - **Unreal Engine 5**: Drag `.glb` into the Content Browser (native glTF importer). Enable *Vertex Color* in your Foliage Material (`VertexColor -> Base Color`).
 - **Godot 4**: Drop `.glb` directly into `res://`—Godot imports glTF 2.0 scenes with PBR materials and vertex colors out of the box.
@@ -114,3 +146,18 @@ pytest
 ## License
 
 MIT License — see [LICENSE](LICENSE). Free for commercial and personal use.
+
+### Check keyboard access and preview sizing
+
+The check verifies form labels and confirms that the preview and controls fit at eight window widths, including 320 px.
+
+Start Studio on the loopback interface. With Node.js, Playwright and its Chromium
+browser installed for testing, run this command in another terminal from the
+repository root, substituting the local URL printed by Studio.
+
+```sh
+node tests/check-studio.cjs http://127.0.0.1:8000/
+```
+
+Set `STUDIO_BROWSER` to `firefox` or `webkit` to run the same test with the
+corresponding installed Playwright browser.
