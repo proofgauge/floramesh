@@ -114,7 +114,7 @@ _STUDIO_HTML_TEMPLATE = """<!DOCTYPE html>
   }
   h1 { margin: 0; font-size: 1.25rem; letter-spacing: -0.01em; }
   .badge { font-size: 0.72rem; color: var(--accent); font-weight: 600; }
-  label { display: flex; flex-direction: column; gap: 5px; font-size: 0.84rem; color: var(--muted); }
+  .seed-field, label { display: flex; flex-direction: column; gap: 5px; font-size: 0.84rem; color: var(--muted); }
   .row { display: flex; justify-content: space-between; align-items: center; color: var(--text); }
   select, input[type="number"] {
     width: 100%; min-width: 0;
@@ -154,6 +154,16 @@ _STUDIO_HTML_TEMPLATE = """<!DOCTYPE html>
     aside { padding: 14px; }
     .meta { gap: 8px; }
   }
+
+:root { color-scheme: dark; }
+input:focus-visible, select:focus-visible, textarea:focus-visible,
+button:focus-visible, a:focus-visible {
+  outline: 3px solid #88dbff;
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  :focus-visible { outline-color: Highlight; }
+}
 </style>
 </head>
 <body>
@@ -166,10 +176,13 @@ _STUDIO_HTML_TEMPLATE = """<!DOCTYPE html>
     Species Preset
     <select id="preset"></select>
   </label>
-  <label>
-    <span class="row"><span>Seed</span><button type="button" id="randBtn" style="padding:3px 8px;font-size:0.75rem;">Randomize</button></span>
+  <div class="seed-field">
+    <div class="row">
+      <label for="seed">Seed</label>
+      <button type="button" id="randBtn" style="padding:3px 8px;font-size:0.75rem;">Randomize</button>
+    </div>
     <input type="number" id="seed" min="0" step="1" required value="104" />
-  </label>
+  </div>
   <label>
     <span class="row"><span>Branch Depth</span><span id="depthVal">4</span></span>
     <input type="range" id="depth" min="2" max="5" step="1" value="4" />
