@@ -7,8 +7,15 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from floramesh import PRESETS, FloraParams, build_glb_bytes, generate_flora, render_flora
-from floramesh import raster, renderer
+from floramesh import (
+    PRESETS,
+    FloraParams,
+    build_glb_bytes,
+    generate_flora,
+    raster,
+    render_flora,
+    renderer,
+)
 
 
 def _triple():

@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
+import sys
 from pathlib import Path
 
-from .exporter import export_glb, export_obj
+from ._mesh_export import check_generation_settings
+from .exporter import export_glb, export_obj, export_paths, export_report
 from .generator import FloraParams, generate_flora
 from .presets import PRESETS, list_presets
 from .renderer import render_demo_gif, render_flora, render_proof_sheet
@@ -22,7 +25,7 @@ def _add_flora_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--seed", type=int, default=None, help="Deterministic RNG seed")
     parser.add_argument("--depth", type=int, default=None, help="Recursive branch depth (2-5)")
     parser.add_argument("--spread", type=float, default=None, help="Crown spread multiplier (0.5-1.8)")
-    parser.add_argument("--foliage", type=float, default=None, help="Foliage density multiplier (0.4-2.0)")
+    parser.add_argument("--foliage", type=float, default=None, help="Foliage density multiplier (0.35-2.0)")
     parser.add_argument("--wind", type=float, default=None, help="Wind lean strength (-0.7 to 0.7)")
     parser.add_argument("--no-plinth", action="store_true", help="Omit the circular ground plinth")
 
@@ -50,7 +53,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_exp = sub.add_parser("export", help="Export a 3D tree mesh as binary glTF 2.0 (.glb) or Wavefront (.obj)")
     _add_flora_args(p_exp)
-    p_exp.add_argument("--format", choices=["glb", "obj"], default="glb", help="Output 3D format")
+    p_exp.add_argument("--format", choices=["glb", "obj"], help="Defaults to the output filename extension")
+    p_exp.add_argument("--overwrite", action="store_true", help="Replace existing regular output files, including the MTL")
+    p_exp.add_argument("--json", action="store_true", help="Print generation parameters, bounds in metres and file digests")
     p_exp.add_argument("-o", "--output", required=True, help="Output file path (.glb or .obj)")
 
     p_ren = sub.add_parser("render", help="Render a 3D studio-turntable PNG preview on CPU")
@@ -90,20 +95,26 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.command == "export":
-        flora = generate_flora(_params_from_args(args))
-        if args.format == "glb":
-            out = export_glb(flora, args.output)
-            print(
-                f"Exported {out} ({out.stat().st_size:,} bytes) | "
-                f"{flora.stats.vertex_count:,} verts, {flora.stats.triangle_count:,} tris, "
-                f"{flora.stats.branch_count} branches"
-            )
-        else:
-            obj_p, mtl_p = export_obj(flora, args.output)
-            print(
-                f"Exported {obj_p} + {mtl_p} | "
-                f"{flora.stats.vertex_count:,} verts, {flora.stats.triangle_count:,} tris"
-            )
+        try:
+            paths = export_paths(args.output, args.format, overwrite=args.overwrite)
+            params = _params_from_args(args)
+            check_generation_settings(params)
+            flora = generate_flora(params)
+            if len(paths) == 1:
+                export_glb(flora, paths[0], overwrite=args.overwrite)
+            else:
+                export_obj(flora, paths[0], overwrite=args.overwrite)
+            if args.json:
+                print(json.dumps(export_report(flora, paths), indent=2, allow_nan=False))
+            else:
+                print(
+                    f"Exported {' + '.join(map(str, paths))} | "
+                    f"{flora.stats.vertex_count:,} verts, {flora.stats.triangle_count:,} tris, "
+                    f"{flora.stats.branch_count} branches | Y up, metres"
+                )
+        except (OSError, ValueError, OverflowError) as exc:
+            print(f"floramesh: {exc}", file=sys.stderr)
+            return 2
         return 0
 
     if args.command == "render":

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import zipfile
@@ -10,6 +11,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlparse
 
+from ._mesh_export import check_generation_settings
 from .exporter import build_glb_bytes, build_obj_mtl
 from .generator import FloraMesh, FloraParams, generate_flora
 from .presets import list_presets
@@ -34,7 +36,11 @@ def _parse_params(qs: dict[str, list[str]]) -> tuple[FloraParams, float, float]:
         return float(vals[0])
 
     preset = _get_str("preset", "sakura-cherry")
+    plinth = _get_str("plinth", "1")
+    if plinth not in ("0", "1"):
+        raise ValueError("plinth must be 0 or 1")
     params = FloraParams(
+        include_plinth=plinth == "1",
         preset=preset,
         seed=_get_int("seed"),
         branch_depth=_get_int("depth"),
@@ -42,6 +48,7 @@ def _parse_params(qs: dict[str, list[str]]) -> tuple[FloraParams, float, float]:
         foliage_density=_get_float("foliage"),
         wind_lean=_get_float("wind"),
     )
+    check_generation_settings(params)
     az = _get_float("azimuth")
     el = _get_float("elevation")
     return params, (34.0 if az is None else az), (18.0 if el is None else el)
@@ -122,6 +129,14 @@ _STUDIO_HTML_TEMPLATE = """<!DOCTYPE html>
     background: var(--panel); padding: 10px 16px; border-radius: 9px; border: 1px solid var(--border);
   }
   .meta strong { color: var(--text); }
+  label.row { flex-direction: row; justify-content: flex-start; }
+  input[type="checkbox"] { accent-color: var(--accent); }
+  @media (max-width: 780px) {
+    body { grid-template-columns: minmax(0, 1fr); }
+    main { grid-row: 1; padding: 12px; }
+    aside { padding: 14px; }
+    .meta { gap: 8px; }
+  }
 </style>
 </head>
 <body>
@@ -136,7 +151,7 @@ _STUDIO_HTML_TEMPLATE = """<!DOCTYPE html>
   </label>
   <label>
     <span class="row"><span>Seed</span><button type="button" id="randBtn" style="padding:3px 8px;font-size:0.75rem;">Randomize</button></span>
-    <input type="number" id="seed" value="104" />
+    <input type="number" id="seed" min="0" step="1" required value="104" />
   </label>
   <label>
     <span class="row"><span>Branch Depth</span><span id="depthVal">4</span></span>
@@ -144,23 +159,25 @@ _STUDIO_HTML_TEMPLATE = """<!DOCTYPE html>
   </label>
   <label>
     <span class="row"><span>Crown Spread</span><span id="spreadVal">1.24</span></span>
-    <input type="range" id="spread" min="0.55" max="1.65" step="0.05" value="1.24" />
+    <input type="range" id="spread" min="0.5" max="1.8" step="0.01" value="1.24" />
   </label>
   <label>
     <span class="row"><span>Foliage Density</span><span id="foliageVal">1.15</span></span>
-    <input type="range" id="foliage" min="0.40" max="1.80" step="0.05" value="1.15" />
+    <input type="range" id="foliage" min="0.35" max="2.0" step="0.01" value="1.15" />
   </label>
   <label>
     <span class="row"><span>Wind Lean</span><span id="windVal">0.08</span></span>
-    <input type="range" id="wind" min="-0.60" max="0.60" step="0.04" value="0.08" />
+    <input type="range" id="wind" min="-0.7" max="0.7" step="0.01" value="0.08" />
   </label>
   <label>
     <span class="row"><span>Turntable Angle</span><span id="azVal">34°</span></span>
-    <input type="range" id="azimuth" min="0" max="360" step="6" value="34" />
+    <input type="range" id="azimuth" min="0" max="360" step="1" value="34" />
   </label>
+  <label class="row"><input id="plinth" type="checkbox" checked /> Include ground plinth</label>
+  <div class="badge">1 unit = 1 metre · Y up</div>
   <div class="btns">
     <a class="btn primary" id="dlGlb" download>Download .glb</a>
-    <a class="btn" id="dlObj" download>Download .obj</a>
+    <a class="btn" id="dlObj" download>OBJ + MTL (.zip)</a>
     <a class="btn" id="dlPng" download>Download .png</a>
     <button type="button" id="resetBtn">Reset Preset</button>
   </div>
@@ -179,6 +196,7 @@ const els = {
   foliage: document.getElementById("foliage"),
   wind: document.getElementById("wind"),
   azimuth: document.getElementById("azimuth"),
+  plinth: document.getElementById("plinth"),
   preview: document.getElementById("preview"),
   stats: document.getElementById("stats"),
   dlGlb: document.getElementById("dlGlb"),
@@ -196,6 +214,7 @@ for (const p of PRESETS) {
 function applyPresetDefaults(name) {
   const p = PRESETS.find(function(x) { return x.name === name; }) || PRESETS[0];
   els.seed.value = p.default_seed;
+  els.plinth.checked = true;
   els.depth.value = p.branch_depth;
   els.spread.value = p.crown_spread;
   els.foliage.value = p.foliage_density;
@@ -206,12 +225,14 @@ function applyPresetDefaults(name) {
 function queryStr() {
   return new URLSearchParams({
     preset: els.preset.value,
+    plinth: els.plinth.checked ? "1" : "0",
     seed: els.seed.value,
     depth: els.depth.value,
     spread: els.spread.value,
     foliage: els.foliage.value,
     wind: els.wind.value,
     azimuth: els.azimuth.value,
+    elevation: PRESETS.find(p => p.name === els.preset.value).camera_elevation,
   }).toString();
 }
 
@@ -223,6 +244,12 @@ function refresh() {
   document.getElementById("windVal").textContent = Number(els.wind.value).toFixed(2);
   document.getElementById("azVal").textContent = els.azimuth.value + "°";
 
+  clearTimeout(timer);
+  if (!els.seed.validity.valid || !Number.isInteger(els.seed.valueAsNumber)) {
+    for (const a of [els.dlGlb, els.dlObj, els.dlPng]) a.removeAttribute("href");
+    els.stats.textContent = "Enter a non-negative integer seed to export.";
+    return;
+  }
   const q = queryStr();
   const slug = els.preset.value;
   els.dlGlb.href = "/api/export.glb?" + q;
@@ -232,24 +259,25 @@ function refresh() {
   els.dlPng.href = "/api/render.png?" + q;
   els.dlPng.download = slug + ".png";
 
-  clearTimeout(timer);
   timer = setTimeout(async function() {
     els.preview.src = "/api/render.png?" + q + "&_=" + Date.now();
     const res = await fetch("/api/stats?" + q);
     if (res.ok) {
       const s = await res.json();
+      if (q !== queryStr()) return;
       els.stats.innerHTML =
         "<span><strong>" + s.display_name + "</strong></span>" +
         "<span>Verts: <strong>" + s.vertex_count.toLocaleString() + "</strong></span>" +
         "<span>Tris: <strong>" + s.triangle_count.toLocaleString() + "</strong></span>" +
         "<span>Branches: <strong>" + s.branch_count + "</strong></span>" +
-        "<span>Height: <strong>" + s.height_m + " m</strong></span>";
+        "<span>Tree top Y: <strong>" + s.height_m.toFixed(2) + " m</strong></span>" +
+        "<span>Full height: <strong>" + s.extents_m[1].toFixed(3) + " m</strong></span>";
     }
   }, 120);
 }
 
 els.preset.addEventListener("change", function() { applyPresetDefaults(els.preset.value); refresh(); });
-for (const k of ["seed", "depth", "spread", "foliage", "wind", "azimuth"]) {
+for (const k of ["seed", "depth", "spread", "foliage", "wind", "azimuth", "plinth"]) {
   els[k].addEventListener("input", refresh);
 }
 document.getElementById("randBtn").addEventListener("click", function() {
@@ -279,8 +307,11 @@ def _build_obj_zip(flora: FloraMesh) -> bytes:
     obj_text, mtl_text = build_obj_mtl(flora, mtl_filename=mtl_name)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr(f"{flora.preset.name}.obj", obj_text)
-        zf.writestr(mtl_name, mtl_text)
+        for name, text in ((f"{flora.preset.name}.obj", obj_text), (mtl_name, mtl_text)):
+            info = zipfile.ZipInfo(name, date_time=(2000, 1, 1, 0, 0, 0))
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            zf.writestr(info, text.encode("utf-8"), compress_type=zipfile.ZIP_DEFLATED)
     return buf.getvalue()
 
 
@@ -305,7 +336,9 @@ class StudioHandler(BaseHTTPRequestHandler):
         if filename:
             self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
         self.end_headers()
-        self.wfile.write(payload)
+        # Rapid slider changes can cancel a preview while it is being computed.
+        with contextlib.suppress(BrokenPipeError, ConnectionResetError):
+            self.wfile.write(payload)
 
     def do_GET(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
@@ -320,15 +353,29 @@ class StudioHandler(BaseHTTPRequestHandler):
             self._send_bytes(body, "application/json; charset=utf-8")
             return
 
+        if parsed.path not in ("/api/stats", "/api/render.png", "/api/export.glb", "/api/export.zip"):
+            self._send_bytes(b"Not found", "text/plain; charset=utf-8", status=HTTPStatus.NOT_FOUND)
+            return
+
+        download = None
         try:
             params, az, el = _parse_params(qs)
             flora = generate_flora(params)
+            if parsed.path == "/api/export.glb":
+                download = build_glb_bytes(flora), "model/gltf-binary", f"{flora.preset.name}.glb"
+            elif parsed.path == "/api/export.zip":
+                download = _build_obj_zip(flora), "application/zip", f"{flora.preset.name}-obj.zip"
         except Exception as exc:  # noqa: BLE001
             self._send_bytes(
                 json.dumps({"error": str(exc)}).encode("utf-8"),
                 "application/json; charset=utf-8",
                 status=HTTPStatus.BAD_REQUEST,
             )
+            return
+
+        if download is not None:
+            payload, content_type, filename = download
+            self._send_bytes(payload, content_type, filename=filename)
             return
 
         if parsed.path == "/api/stats":
@@ -343,6 +390,9 @@ class StudioHandler(BaseHTTPRequestHandler):
                     "branch_count": flora.stats.branch_count,
                     "foliage_clusters": flora.stats.foliage_clusters,
                     "height_m": flora.stats.height_m,
+                    "extents_m": [hi - lo for lo, hi in zip(
+                        flora.stats.bounds_min, flora.stats.bounds_max, strict=True
+                    )],
                     "canopy_radius_m": flora.stats.canopy_radius_m,
                     "pipe_model_max_error": flora.stats.pipe_model_max_error,
                 }
@@ -355,19 +405,6 @@ class StudioHandler(BaseHTTPRequestHandler):
             buf = io.BytesIO()
             img.save(buf, format="PNG")
             self._send_bytes(buf.getvalue(), "image/png")
-            return
-
-        if parsed.path == "/api/export.glb":
-            glb = build_glb_bytes(flora)
-            self._send_bytes(glb, "model/gltf-binary", filename=f"{flora.preset.name}.glb")
-            return
-
-        if parsed.path == "/api/export.zip":
-            zbytes = _build_obj_zip(flora)
-            self._send_bytes(zbytes, "application/zip", filename=f"{flora.preset.name}-obj.zip")
-            return
-
-        self._send_bytes(b"Not found", "text/plain; charset=utf-8", status=HTTPStatus.NOT_FOUND)
 
 
 def create_studio_server(host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:

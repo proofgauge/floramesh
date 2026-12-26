@@ -1,6 +1,6 @@
 # floramesh
 
-Commercial-use, MIT-licensed **procedural 3D tree & botanical asset generator** in pure Python + NumPy. Synthesize realistic 3D branching trunks, limbs, and foliage canopies from a deterministic seed and export **spec-compliant binary glTF 2.0 (`.glb`)** and **Wavefront (`.obj` + `.mtl`)** ready for Blender, Unity, Unreal Engine, Godot, and Three.js.
+Commercial-use, MIT-licensed **procedural 3D tree & botanical asset generator** in pure Python + NumPy. Synthesize realistic 3D branching trunks, limbs, and foliage canopies from a deterministic seed and export **binary glTF 2.0 (`.glb`)** and **Wavefront (`.obj` + `.mtl`)** ready for Blender, Unity, Unreal Engine, Godot, and Three.js.
 
 Completes the commercial-use procedural 3D asset trio alongside [`citymesh`](https://github.com/proofgauge/citymesh) and [`terramesh`](https://github.com/proofgauge/terramesh).
 
@@ -50,9 +50,23 @@ floramesh demo -o docs/demo.gif
 floramesh studio --port 8765
 ```
 
+### Reliable exports
+
+```bash
+# The filename selects GLB or OBJ. Write a separate JSON record for replay.
+floramesh export --preset bonsai-pine --seed 412 --no-plinth -o pine.obj --json > pine-report.json
+
+# Replace a known output only when intended
+floramesh export --preset bonsai-pine --seed 413 -o pine.glb --overwrite
+```
+
+**Existing files are protected by default.** An OBJ export checks both the `.obj` and the companion `.mtl` before writing. Use `--overwrite` on the CLI or `overwrite=True` in Python to replace existing regular files. If you supply `--format`, it must agree with the filename. Invalid export inputs and file conflicts give exit code 2.
+
+Meshes use right-handed coordinates, Y up, and one metre per unit. The JSON record includes the resolved generation parameters, complete mesh bounds, file sizes and SHA-256 digests. See the [export and verification guide](docs/exports.md) for replay, precision, compatibility checks and recovery limits.
+
 ## Interactive Local Studio (`floramesh studio`)
 
-Run `floramesh studio` and open `http://127.0.0.1:8765` for a dark-mode browser UI with live sliders for **Species Preset**, **Seed** (+ Randomize), **Branch Depth**, **Crown Spread**, **Foliage Density**, **Wind Lean**, **Turntable Angle**, and one-click `.glb` / `.obj` (ZIP) / `.png` downloads.
+Run `floramesh studio` and open `http://127.0.0.1:8765` for a dark-mode browser UI with live sliders for **Species Preset**, **Seed** (+ Randomize), **Branch Depth**, **Crown Spread**, **Foliage Density**, **Wind Lean**, **Turntable Angle**, a ground plinth toggle and one-click `.glb` / `.obj` + `.mtl` (ZIP) / `.png` downloads. Studio controls preserve the exact preset values, and the full mesh height includes any geometry below the origin.
 
 ## Python API
 
@@ -97,7 +111,9 @@ and has mesh/work budgets. See the
 
 ## Engine Import Guide (`.glb` & `.obj`)
 
-- **Blender (3.6+ / 4.x)**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Materials automatically bind `COLOR_0` vertex colors to Principled BSDF Base Color; toggle `--no-plinth` if you only want the tree.
+GLB carries linear vertex colors. OBJ uses a common sRGB vertex-color extension with MTL diffuse colors as a fallback. Readers differ in their support for vertex colors. Extract both files from the ZIP and keep them together.
+
+- **Blender (3.6+ / 4.x)**: `File -> Import -> glTF 2.0 (.glb/.gltf)`. Materials automatically bind `COLOR_0` vertex colors to Principled BSDF Base Color; toggle `--no-plinth` if you only want the tree. For OBJ, choose Y up, −Z forward and scale 1.
 - **Unity (2022+ / Unity 6)**: Drag `.glb` into `Assets/` (using `glTFast` or `UnityGLTF`), or import `.obj` + `.mtl` directly. Scale is 1 unit = 1 meter, Y-up.
 - **Unreal Engine 5**: Drag `.glb` into the Content Browser (native glTF importer). Enable *Vertex Color* in your Foliage Material (`VertexColor -> Base Color`).
 - **Godot 4**: Drop `.glb` directly into `res://`—Godot imports glTF 2.0 scenes with PBR materials and vertex colors out of the box.
