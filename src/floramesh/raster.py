@@ -117,11 +117,11 @@ def rasterize_pixel_depth(
 
     Colors, projection, culling and the mean-depth tie ordering are supplied
     by the legacy renderer. The winner uses perspective-correct 1/z. The
-    only persistent per-pixel output buffers are RGB and float64 inverse z.
+    only persistent per-pixel output buffers are RGB or RGBA and float64 inverse z.
     Bounding rectangle work is preflighted, and temporary tiles are bounded.
     """
     width, height = backdrop.size
-    if (backdrop.mode != "RGB" or width < 1 or height < 1
+    if (backdrop.mode not in ("RGB", "RGBA") or width < 1 or height < 1
             or max(width, height) > 2 * MAX_PIXEL_SIDE or width * height > MAX_RAW_PIXELS):
         raise ValueError("pixel_depth raster size exceeds the raw pixel budget")
     if not all(_plain_array(a) for a in (points, vertex_z, average_z, colors)):
@@ -167,6 +167,9 @@ def rasterize_pixel_depth(
     order = order[(bbox_area[order] != 0) & (np.abs(den[order]) >= 1e-12)]
 
     rgb = np.asarray(backdrop).copy()
+    if backdrop.mode == "RGBA":
+        # Winning samples are opaque. Uncovered pixels retain their original alpha.
+        rgb_tri = np.column_stack((rgb_tri, np.full(len(rgb_tri), 255, dtype=np.uint8)))
     closest = np.zeros((height, width), dtype=np.float64)
     def single(i: int) -> None:
         """A very large rectangle is processed in finite row tiles."""
@@ -230,7 +233,7 @@ def rasterize_pixel_depth(
         target = closest.ravel()
         take = best >= target[at]
         target[at[take]] = best[take]
-        rgb.reshape(-1, 3)[at[take]] = rgb_tri[tri[chosen[take]]]
+        rgb.reshape(-1, rgb.shape[-1])[at[take]] = rgb_tri[tri[chosen[take]]]
 
     # Partition one consecutive draw-order stream by a conservative total
     # number of rectangle samples. No additional full-frame winner buffers.

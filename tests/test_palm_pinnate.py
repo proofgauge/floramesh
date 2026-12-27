@@ -6,7 +6,7 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from floramesh import FloraParams, PRESETS, build_glb_bytes, generate_flora, parse_glb
+from floramesh import PRESETS, FloraParams, build_glb_bytes, generate_flora, parse_glb
 from floramesh.generator import _palm_pinnate_leaflet
 
 
