@@ -73,10 +73,31 @@ floramesh demo --width 320 --height 180 --fps 24 -o spin.gif
 
 Camera distance accounts for the full orbit at the chosen elevation and aspect ratio. Each side has at least 4% space around the projected mesh vertices. The framing stays fixed as the tree rotates. Shadows and text are separate overlays. Small previews abbreviate or omit labels. Use `--no-hud` for an unobstructed view. Heights include the whole mesh, including the plinth when selected.
 
+**Camera angles are in degrees.** Elevation 0 looks straight across, 90 looks straight down and −90 looks straight up. At either pole, azimuth rotates the subject in the image. Values outside −90 through 90 are rejected for elevation. To reproduce a view from earlier versions that silently limited elevation to 6 through 68, specify the old endpoint explicitly.
+
+### Make a transparent layer
+
+For an overhead tree with smooth edges, use the same controls in Studio and the CLI.
+
+```bash
+floramesh render --preset bonsai-pine --seed 412 --depth 2 --foliage 0.35 \
+  --azimuth 20 --elevation 90 --width 820 --height 580 --supersample 2 \
+  --transparent --no-plinth -o pine-layer.png
+```
+
+In Studio, select Bonsai Black Pine and Landscape. Set seed 412, depth 2, foliage 0.35, turntable angle 20° and camera elevation 90°. Keep the preset spread and wind. Clear **Include ground plinth** and enable **Smooth edges (2×)** and **Transparent PNG**. The checkerboard appears only in the preview.
+
+- Transparent PNG writes an RGBA layer with no backdrop, floor shadow or labels. The plinth is mesh geometry and stays unless you turn it off. The PNG controls leave GLB and OBJ geometry unchanged.
+- Studio starts at 1×. Use `--supersample 1` to match it. The CLI and Python default to 2×, rendering four times as many samples before downscaling to the requested dimensions. These are the two supported levels. For matching pixels, use the same dimensions, settings, software versions and fonts when labels are visible.
+- In Python, pass `transparent=True` to `render_flora`. It also works with `pixel_depth=True`. Studio's `/api/render.png` accepts `transparent=0|1`, `hud=0|1` and `supersample=1|2`. Transparent mode always hides labels.
+
+### File protection and timing
+
 Use `.png` for `render` and `sheet`, and `.gif` for `demo`. The commands reject symlinks and protect existing files. Use `--overwrite` to replace an existing regular file. The Python helpers `render_demo_gif` and `render_proof_sheet` accept `overwrite=True`. Calling Pillow’s `Image.save` directly has its own file handling.
 
 - The standard renderer accepts positive whole dimensions up to 16,384 pixels per side and 33,177,600 pixels per image, including a complete proof sheet. The gradient is calculated in strips. Large images still need memory for the canvas, supersampling and encoding.
-- GIF output stores all frames for encoding. Limits are 4,096 frames and 268,435,456 total frame pixels. The selected rate must be an integer from 1 through 100. Delays round cumulative timestamps to GIF’s 10 ms units. Some viewers lengthen short delays.
+- GIF output encodes each requested frame separately, including identical frames. This preserves frame numbers for editing and can increase file size. Encoded bytes stay in memory until the write. Limits are 4,096 frames and 268,435,456 total frame pixels. The selected rate must be an integer from 1 through 100. Delays round cumulative timestamps to GIF’s 10 ms units. At 24 fps the first three delays are 40, 40 and 50 ms. Some viewers lengthen short delays.
+- Run `python -m pytest tests/test_preview_delivery.py` to check camera orientation, alpha coverage, matching Studio and CLI output, and repeated GIF frames.
 - Run `python -m pytest tests/test_framing.py` to check all six species at four image shapes, four azimuths and three elevations, plus file protection, timing and Studio responses.
 
 ## Interactive Local Studio (`floramesh studio`)

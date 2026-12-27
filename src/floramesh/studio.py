@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import math
 import zipfile
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -16,7 +15,7 @@ from ._mesh_export import check_generation_settings
 from .exporter import build_glb_bytes, build_obj_mtl
 from .generator import FloraMesh, FloraParams, generate_flora
 from .presets import get_preset, list_presets
-from .renderer import render_flora
+from .renderer import _camera_angles, render_flora
 
 _PREVIEW_SIZES = {
     "landscape": (820, 580),
@@ -56,16 +55,22 @@ def _parse_params(qs: dict[str, list[str]]) -> tuple[FloraParams, float, float]:
         wind_lean=_get_float("wind"),
     )
     check_generation_settings(params)
-    az = _get_float("azimuth")
-    el = _get_float("elevation")
-    if any(v is not None and not math.isfinite(v) for v in (az, el)):
-        raise ValueError("Camera angles must be finite")
-    species = get_preset(preset)
-    return (
-        params,
-        species.camera_azimuth if az is None else az,
-        species.camera_elevation if el is None else el,
+    az, el = _camera_angles(
+        get_preset(preset), _get_float("azimuth"), _get_float("elevation"),
     )
+    return params, az, el
+
+
+def _png_options(qs: dict[str, list[str]]) -> tuple[bool, bool, int]:
+    def choice(name: str, default: str, other: str) -> str:
+        values = qs.get(name, [default])
+        if len(values) != 1 or values[0] not in (default, other):
+            raise ValueError(f"{name} must be {default} or {other}")
+        return values[0]
+
+    hud = choice("hud", "1", "0") == "1"
+    transparent = choice("transparent", "0", "1") == "1"
+    return hud, transparent, int(choice("supersample", "1", "2"))
 
 
 def _preset_payload() -> list[dict[str, Any]]:
@@ -141,6 +146,9 @@ _STUDIO_HTML_TEMPLATE = """<!DOCTYPE html>
     max-width: 100%; max-height: 76vh; border-radius: 12px;
     border: 1px solid var(--border); box-shadow: 0 18px 50px rgba(0,0,0,0.55);
   }
+  #preview[data-transparent="1"] {
+    background: repeating-conic-gradient(#253041 0 25%, #141a24 0 50%) 0 0 / 20px 20px;
+  }
   .meta {
     display: flex; gap: 18px; flex-wrap: wrap; font-size: 0.85rem; color: var(--muted);
     background: var(--panel); padding: 10px 16px; border-radius: 9px; border: 1px solid var(--border);
@@ -211,7 +219,14 @@ button:focus-visible, a:focus-visible {
     <span class="row"><span>Turntable Angle</span><span id="azVal">34°</span></span>
     <input type="range" id="azimuth" min="0" max="360" step="1" value="34" />
   </label>
+  <label>
+    <span class="row"><span>Camera Elevation</span><span id="elVal">0°</span></span>
+    <input type="range" id="elevation" min="-90" max="90" step="1" value="0" />
+  </label>
   <label class="row"><input id="plinth" type="checkbox" checked /> Include ground plinth</label>
+  <label class="row"><input id="supersample" type="checkbox" /> Smooth edges (2×)</label>
+  <label class="row"><input id="hud" type="checkbox" checked /> Show labels</label>
+  <label class="row"><input id="transparent" type="checkbox" /> Transparent PNG without labels or shadow</label>
   <div class="badge">1 unit = 1 metre · Y up</div>
   <div class="btns">
     <a class="btn primary" id="dlGlb" download>Download .glb</a>
@@ -237,6 +252,10 @@ const els = {
   foliage: document.getElementById("foliage"),
   wind: document.getElementById("wind"),
   azimuth: document.getElementById("azimuth"),
+  elevation: document.getElementById("elevation"),
+  hud: document.getElementById("hud"),
+  transparent: document.getElementById("transparent"),
+  supersample: document.getElementById("supersample"),
   plinth: document.getElementById("plinth"),
   preview: document.getElementById("preview"),
   stats: document.getElementById("stats"),
@@ -261,6 +280,7 @@ function applyPresetDefaults(name) {
   els.foliage.value = p.foliage_density;
   els.wind.value = p.wind_lean;
   els.azimuth.value = p.camera_azimuth;
+  els.elevation.value = p.camera_elevation;
 }
 
 function queryStr() {
@@ -274,7 +294,10 @@ function queryStr() {
     foliage: els.foliage.value,
     wind: els.wind.value,
     azimuth: els.azimuth.value,
-    elevation: PRESETS.find(p => p.name === els.preset.value).camera_elevation,
+    elevation: els.elevation.value,
+    hud: els.hud.checked && !els.transparent.checked ? "1" : "0",
+    transparent: els.transparent.checked ? "1" : "0",
+    supersample: els.supersample.checked ? "2" : "1",
   }).toString();
 }
 
@@ -287,6 +310,8 @@ function refresh() {
   document.getElementById("foliageVal").textContent = Number(els.foliage.value).toFixed(2);
   document.getElementById("windVal").textContent = Number(els.wind.value).toFixed(2);
   document.getElementById("azVal").textContent = els.azimuth.value + "°";
+  document.getElementById("elVal").textContent = els.elevation.value + "°";
+  els.hud.disabled = els.transparent.checked;
 
   clearTimeout(timer);
   if (pending) pending.abort();
@@ -317,8 +342,10 @@ function refresh() {
       els.preview.src = imageUrl;
       await els.preview.decode();
       if (signal.aborted) return;
+      els.preview.dataset.transparent = els.transparent.checked ? "1" : "0";
       els.preview.hidden = false;
-      els.preview.alt = s.display_name + " at " + els.azimuth.value + " degrees";
+      els.preview.alt = s.display_name + " at azimuth " + els.azimuth.value +
+        "°, elevation " + els.elevation.value + "°";
       els.dlGlb.href = "/api/export.glb?" + q;
       els.dlGlb.download = slug + ".glb";
       els.dlObj.href = "/api/export.zip?" + q;
@@ -344,7 +371,8 @@ function refresh() {
 els.retry.addEventListener("click", refresh);
 els.view.addEventListener("change", refresh);
 els.preset.addEventListener("change", function() { applyPresetDefaults(els.preset.value); refresh(); });
-for (const k of ["seed", "depth", "spread", "foliage", "wind", "azimuth", "plinth"]) {
+for (const k of ["seed", "depth", "spread", "foliage", "wind", "azimuth", "elevation",
+                 "plinth", "hud", "transparent", "supersample"]) {
   els[k].addEventListener("input", refresh);
 }
 document.getElementById("randBtn").addEventListener("click", function() {
@@ -457,6 +485,7 @@ class StudioHandler(BaseHTTPRequestHandler):
             view = qs.get("view", ["landscape"])[0]
             if view not in _PREVIEW_SIZES:
                 raise ValueError("view must be landscape, portrait or square")
+            hud, transparent, supersample = _png_options(qs)
             flora = generate_flora(params)
             if parsed.path == "/api/export.glb":
                 payload, content_type, filename = build_glb_bytes(flora), "model/gltf-binary", f"{flora.preset.name}.glb"
@@ -468,7 +497,8 @@ class StudioHandler(BaseHTTPRequestHandler):
             else:
                 width, height = _PREVIEW_SIZES[view]
                 img = render_flora(
-                    flora, width=width, height=height, azimuth=az, elevation=el, hud=True, supersample=1,
+                    flora, width=width, height=height, azimuth=az, elevation=el,
+                    hud=hud, transparent=transparent, supersample=supersample,
                 )
                 buf = io.BytesIO()
                 img.save(buf, format="PNG")

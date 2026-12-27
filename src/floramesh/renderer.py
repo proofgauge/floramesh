@@ -7,11 +7,11 @@ import math
 from pathlib import Path
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import GifImagePlugin, Image, ImageChops, ImageDraw, ImageFont
 
 from ._output import check_target, write_outputs
 from .generator import FloraMesh, FloraParams, generate_flora
-from .presets import list_presets
+from .presets import SpeciesPreset, list_presets
 from .raster import rasterize_pixel_depth, validate_pixel_depth_request
 
 
@@ -97,6 +97,19 @@ def _preview_size(width: int, height: int) -> tuple[int, int]:
     return w, h
 
 
+def _camera_angles(
+    preset: SpeciesPreset, azimuth: float | None, elevation: float | None,
+) -> tuple[float, float]:
+    """Resolve the same camera defaults and bounds for the API, CLI and Studio."""
+    az = preset.camera_azimuth if azimuth is None else float(azimuth)
+    el = preset.camera_elevation if elevation is None else float(elevation)
+    if not math.isfinite(az) or not math.isfinite(el):
+        raise ValueError("Camera angles must be finite")
+    if not -90 <= el <= 90:
+        raise ValueError("Camera elevation must be between -90 and 90 degrees")
+    return az, el
+
+
 def render_flora(
     flora: FloraMesh,
     *,
@@ -107,22 +120,30 @@ def render_flora(
     hud: bool = True,
     supersample: int = 2,
     pixel_depth: bool = False,
+    transparent: bool = False,
 ) -> Image.Image:
-    """Render a CPU studio preview; pixel_depth explicitly opts into bounded depth rasterization."""
+    """Render a CPU preview with optional depth testing and mesh-only RGBA output.
+
+    Elevation spans -90 to 90 degrees. At either pole, azimuth sets the
+    in-plane rotation. Transparent output suppresses the background, floor
+    shadow and HUD while retaining every selected mesh part.
+    """
     if type(pixel_depth) is not bool:
         raise ValueError("pixel_depth must be a bool")
+    if type(transparent) is not bool:
+        raise ValueError("transparent must be a bool")
     if pixel_depth:
         validate_pixel_depth_request(flora, width, height, supersample, azimuth, elevation)
     width, height = _preview_size(width, height)
-    ss = max(1, min(2, int(supersample)))
+    if (isinstance(supersample, bool) or not isinstance(supersample, (int, np.integer))
+            or supersample not in (1, 2)):
+        raise ValueError("supersample must be 1 or 2")
+    ss = int(supersample)
     rw, rh = width * ss, height * ss
 
-    az_deg = flora.preset.camera_azimuth if azimuth is None else float(azimuth)
-    el_deg = flora.preset.camera_elevation if elevation is None else float(elevation)
-    if not math.isfinite(az_deg) or not math.isfinite(el_deg):
-        raise ValueError("Camera angles must be finite")
-    az = math.radians(az_deg)
-    el = math.radians(max(6.0, min(68.0, el_deg)))
+    az_deg, el_deg = _camera_angles(flora.preset, azimuth, elevation)
+    az = math.radians(az_deg % 360)
+    el = math.radians(el_deg)
 
     bmin = np.asarray(flora.stats.bounds_min, dtype=np.float32)
     bmax = np.asarray(flora.stats.bounds_max, dtype=np.float32)
@@ -148,11 +169,12 @@ def render_flora(
     # or a high elevation that brings the nearest branches up to the lens.
     cam_dist = max(dist_v, dist_h, 3.5, _orbit_distance(flora, center, el, aspect, fov_y))
 
+    horizontal = 0.0 if abs(el_deg) == 90 else cam_dist * math.cos(el)
     cam_pos = center + np.array(
         [
-            cam_dist * math.cos(el) * math.sin(az),
+            horizontal * math.sin(az),
             cam_dist * math.sin(el),
-            cam_dist * math.cos(el) * math.cos(az),
+            horizontal * math.cos(az),
         ],
         dtype=np.float32,
     )
@@ -161,7 +183,13 @@ def render_flora(
     fwd /= max(float(np.linalg.norm(fwd)), 1e-6)
     world_up = np.array([0.0, 1.0, 0.0], dtype=np.float32)
     right = np.cross(fwd, world_up)
-    right /= max(float(np.linalg.norm(right)), 1e-6)
+    right_length = float(np.linalg.norm(right))
+    if right_length < 1e-4:
+        # Looking along Y makes cross(forward, world_up) degenerate. Use its
+        # normalized limit so the azimuth still turns a top or bottom view.
+        right = np.array([math.cos(az), 0.0, -math.sin(az)], dtype=np.float32)
+    else:
+        right /= right_length
     up = np.cross(right, fwd)
 
     sun_dir = np.array([0.54, 0.75, 0.38], dtype=np.float32)
@@ -169,13 +197,13 @@ def render_flora(
     rim_dir = np.array([-0.68, 0.34, -0.65], dtype=np.float32)
     rim_dir /= np.linalg.norm(rim_dir)
 
-    img = _studio_backdrop(rw, rh)
+    img = Image.new("RGBA", (rw, rh)) if transparent else _studio_backdrop(rw, rh)
     draw = ImageDraw.Draw(img, "RGBA")
 
     plinth_base = np.array([0.0, bmin[1], 0.0], dtype=np.float32)
     rel_pb = plinth_base - cam_pos
     z_pb = float(np.dot(rel_pb, fwd))
-    if z_pb > 0.2:
+    if not transparent and z_pb > 0.2:
         sx_pb = rw * 0.5 + (float(np.dot(rel_pb, right)) / z_pb) * focal
         sy_pb = rh * 0.5 - (float(np.dot(rel_pb, up)) / z_pb) * focal
         sh_rx = (max(1.2, flora.stats.canopy_radius_m * 0.68) / z_pb) * focal
@@ -324,7 +352,7 @@ def render_flora(
     if ss > 1:
         img = img.resize((width, height), Image.Resampling.LANCZOS)
 
-    if hud:
+    if hud and not transparent:
         _draw_hud(img, flora)
 
     return img
@@ -482,6 +510,42 @@ def render_proof_sheet(
     return sheet
 
 
+def _gif_delta(previous: Image.Image, current: Image.Image, delay: int) -> list[bytes]:
+    """Encode changed colors across independent palettes, keeping identical frames."""
+    # The 192-color quantizer leaves space for a transparent palette entry.
+    # Disposal 1 keeps the previous frame wherever this entry is drawn.
+    patch = current.copy()
+    transparent = current.getextrema()[1] + 1
+    patch.putpalette(current.getpalette()[:3 * transparent] + [0, 0, 0])
+    width, height = current.size
+    left, top, right, bottom = width, height, 0, 0
+    rows = max(1, 65536 // width)
+    for y in range(0, height, rows):
+        box = (0, y, width, min(y + rows, height))
+        old = previous.crop(box).convert("RGB")
+        new = current.crop(box).convert("RGB")
+        # Compare displayed colors, since equal indices can mean different colors.
+        red, green, blue = ImageChops.difference(old, new).split()
+        delta = ImageChops.lighter(ImageChops.lighter(red, green), blue)
+        patch.paste(transparent, box, delta.point([255] + [0] * 255, mode="1"))
+        changed = delta.getbbox()
+        if changed is not None:
+            x0, y0, x1, y1 = changed
+            left, top = min(left, x0), min(top, y + y0)
+            right, bottom = max(right, x1), max(bottom, y + y1)
+    if not right:
+        # One transparent pixel can reuse the global table without redrawing anything.
+        return GifImagePlugin.getdata(
+            Image.new("P", (1, 1)), duration=delay, disposal=1, transparency=0,
+        )
+    if (left, top, right, bottom) != (0, 0, width, height):
+        patch = patch.crop((left, top, right, bottom))
+    return GifImagePlugin.getdata(
+        patch, offset=(left, top), duration=delay, disposal=1,
+        include_color_table=True, transparency=transparent,
+    )
+
+
 def render_demo_gif(
     output_path: str | Path,
     *,
@@ -500,10 +564,12 @@ def render_demo_gif(
     if not species or type(frames_per_species) is not int or frames_per_species <= 0:
         raise ValueError("Demo requires at least one species and one frame per species")
     frame_count = len(species) * frames_per_species
-    # All indexed frames and encoder state coexist while Pillow saves the GIF.
+    # Bound total rendering work and the encoded payload held for atomic output.
     if frame_count > 4096 or frame_count * width * height > 256 * 1024 * 1024:
         raise ValueError("Demo exceeds 4096 frames or 256 Mi total pixels. Reduce frames or dimensions")
-    frames: list[Image.Image] = []
+    data = io.BytesIO()
+    count = ticks = 0
+    previous = None
     for sp in species:
         flora = generate_flora(FloraParams(preset=sp))
         base_az = flora.preset.camera_azimuth
@@ -517,13 +583,21 @@ def render_demo_gif(
                 hud=True,
                 supersample=1,
             )
-            frames.append(frame.quantize(colors=192, method=Image.Quantize.MEDIANCUT))
-
-    # Round cumulative presentation times to GIF centiseconds.
-    times = [(100 * i + fps // 2) // fps for i in range(len(frames) + 1)]
-    delays = [10 * (b - a) for a, b in zip(times[:-1], times[1:], strict=True)]
-    _save_image(
-        frames[0], out, overwrite, save_all=True, append_images=frames[1:],
-        duration=delays, loop=0, optimize=True,
-    )
+            indexed = frame.quantize(colors=192, method=Image.Quantize.MEDIANCUT)
+            # Round cumulative timestamps to GIF centiseconds to avoid drift.
+            count += 1
+            end = (100 * count + fps // 2) // fps
+            delay = 10 * (end - ticks)
+            # Pillow's save_all coalesces adjacent duplicates, losing frame
+            # indices and potentially overflowing the 16-bit delay field.
+            if previous is None:
+                header, _ = GifImagePlugin.getheader(indexed, info={"loop": 0, "optimize": False})
+                data.writelines(header)
+                data.writelines(GifImagePlugin.getdata(indexed, duration=delay, disposal=1))
+            else:
+                data.writelines(_gif_delta(previous, indexed, delay))
+            previous = indexed
+            ticks = end
+    data.write(b";")  # GIF trailer
+    write_outputs({out: data.getvalue()}, overwrite=overwrite)
     return out

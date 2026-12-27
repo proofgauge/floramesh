@@ -11,6 +11,7 @@ from .exporter import export_glb, export_obj, export_paths, export_report
 from .generator import FloraParams, generate_flora
 from .presets import PRESETS, list_presets
 from .renderer import (
+    _camera_angles,
     _image_path,
     _preview_size,
     _save_image,
@@ -70,7 +71,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_ren.add_argument("--width", type=int, default=800, help="Image width in pixels")
     p_ren.add_argument("--height", type=int, default=600, help="Image height in pixels")
     p_ren.add_argument("--azimuth", type=float, default=None, help="Camera azimuth angle in degrees")
-    p_ren.add_argument("--elevation", type=float, default=None, help="Camera elevation angle in degrees")
+    p_ren.add_argument("--elevation", type=float, default=None, help="Camera elevation in degrees (-90 to 90)")
+    p_ren.add_argument(
+        "--supersample", type=int, choices=(1, 2), default=2,
+        help="Use 1 to match the default Studio preview or 2 for smoother edges (default)",
+    )
+    p_ren.add_argument(
+        "--transparent", action="store_true",
+        help="Save an RGBA PNG without the backdrop, ground shadow or labels",
+    )
     p_ren.add_argument("--no-hud", action="store_true", help="Hide HUD overlay")
 
     p_sheet = sub.add_parser("sheet", help="Render a 3x2 comparison proof sheet across all 6 species")
@@ -133,6 +142,7 @@ def _run(args: argparse.Namespace) -> int:
     if args.command == "render":
         out = _image_path(args.output, ".png", args.overwrite)
         _preview_size(args.width, args.height)
+        _camera_angles(PRESETS[args.preset], args.azimuth, args.elevation)
         params = _params_from_args(args)
         check_generation_settings(params)
         flora = generate_flora(params)
@@ -143,6 +153,8 @@ def _run(args: argparse.Namespace) -> int:
             azimuth=args.azimuth,
             elevation=args.elevation,
             hud=not args.no_hud,
+            supersample=args.supersample,
+            transparent=args.transparent,
         )
         _save_image(img, out, args.overwrite)
         print(f"Rendered {out} ({img.width}x{img.height})")
